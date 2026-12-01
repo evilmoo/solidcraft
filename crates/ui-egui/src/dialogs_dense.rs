@@ -28,6 +28,7 @@ pub(super) fn command(kind: &Kind) -> Option<&'static str> {
         Kind::InsertDesign(_) => Some("component.insert_design"),
         Kind::Sketch => Some("sketch.create"),
         Kind::ScaleInk { .. } => Some(crate::brush_3d::SCALE),
+        Kind::PartingDraft { .. } => Some("solid.parting_draft"),
         Kind::EditInk(_) => Some(crate::brush_3d::EDIT),
         Kind::SketchIntersect { .. } => Some("sketch.intersect"),
         Kind::SketchProject { .. } => Some("sketch.project"),
@@ -1636,6 +1637,14 @@ fn additional_rows(app: &mut SolveApp, d: &mut Dialog, ui: &mut egui::Ui) -> boo
         }
         Kind::Stock { margin } => {
             enter |= expr_row(ui, "Margin", margin);
+        }
+        Kind::PartingDraft { angle, keep_ends } => {
+            enter |= expr_row(ui, "Angle", angle);
+            form_row(ui, "Keep size at", |ui| {
+                let mut i = usize::from(!*keep_ends);
+                ui_kit::segmented(ui, &mut i, &["parting_draft.keep_ends", "parting_draft.keep_parting_line"], Default::default());
+                *keep_ends = i == 0;
+            });
         }
         Kind::ScaleInk { factor, .. } => {
             enter |= expr_row_positive(ui, "Scale factor", factor);

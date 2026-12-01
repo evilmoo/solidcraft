@@ -263,6 +263,9 @@ crate::dialog_descriptor::dialog_descriptors! {
         ; custom {
             /// Pick a plane or planar face; the sketch starts on it at once.
             Sketch,
+            /// Parting Draft (a prototype, #12626): the parting plane, the angle and where the
+            /// walls keep their size; the body is the only one unless one is picked.
+            PartingDraft { angle: String, keep_ends: bool },
             ScaleInk { strokes: Vec<Value>, factor: String },
             EditInk(crate::brush_3d::EditStroke),
             Extrude {
@@ -1234,6 +1237,10 @@ impl Dialog {
                 return Some(Dialog::new(Kind::ScaleInk { strokes, factor: "2".into() }, vec![]));
             }
             "sketch.create" => Dialog::new(Kind::Sketch, vec![SelInput::new("Plane", PLANES | PLANAR_FACES, false)]),
+            "solid.parting_draft" => Dialog::new(
+                Kind::PartingDraft { angle: "3 deg".into(), keep_ends: true },
+                vec![SelInput::new("Parting plane", PLANES | PLANAR_FACES, false), SelInput::new("Body", BODIES, false)],
+            ),
             "sketch.intersect" => {
                 let bodies = s.selection.iter().any(|sel| matches!(sel, Sel::Body { .. }));
                 Dialog::new(
@@ -1889,6 +1896,7 @@ impl Dialog {
             | Kind::Gusset(_)
             | Kind::TabSlot(_) => return true,
             Kind::Part(_) | Kind::PartSize(_) | Kind::InsertDrawing(_) | Kind::InsertAirfoil(_) => return true,
+            Kind::PartingDraft { .. } => return !cfg!(target_arch = "wasm32"),
             Kind::Pulley(_) => return true,
             // Web previews run synchronously; a modelled thread can take seconds.
             Kind::Thread { .. } => return !cfg!(target_arch = "wasm32") && self.extra.get("modeled").and_then(Value::as_bool).unwrap_or(false),
@@ -1969,6 +1977,7 @@ impl Dialog {
             Kind::Shell { thickness } => ("Thickness", ValueKind::Length, thickness),
             Kind::Dome { height, .. } => ("Height", ValueKind::Length, height),
             Kind::Draft { angle } => ("Angle", ValueKind::Angle, angle),
+            Kind::PartingDraft { angle, .. } => ("Angle", ValueKind::Angle, angle),
             Kind::Dogbone(c) => ("Diameter", ValueKind::Length, &mut c.diameter),
             Kind::Hole { diameter, opts, .. } => {
                 // A thread or a bolt size sets the diameter: nothing to type on the canvas.
@@ -3802,6 +3811,7 @@ fn title(k: &Kind) -> &'static str {
         Kind::Text(_) => "EDIT TEXT",
         Kind::TextMove(_) => "MOVE/COPY TEXT",
         Kind::ScaleInk { .. } => "cmd.sketch.scale_ink",
+        Kind::PartingDraft { .. } => "cmd.solid.parting_draft",
         Kind::EditInk(_) => "cmd.sketch.edit_ink",
         Kind::SketchModify(k) => k.title(),
         _ => k.simple_metadata().map_or("", |(_, title)| title),
@@ -8001,6 +8011,15 @@ fn dialog_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, S
             }
             let neutral = plane_value(s, sels(d, 1).first()).ok_or("the neutral plane must be a plane or a planar face")?;
             ("solid.draft", json!({"body": body, "faces": face_points(0), "neutral": neutral}))
+        }
+        Kind::PartingDraft { angle, keep_ends } => {
+            need(0, "the parting plane")?;
+            let plane = plane_value(s, sels(d, 0).first()).ok_or("the parting plane must be a plane or a planar face")?;
+            let mut p = json!({"plane": plane, "angle": angle, "keep": if *keep_ends { "ends" } else { "parting_line" }});
+            if let Some(body) = sels(d, 1).body_names().first() {
+                p["body"] = json!(body);
+            }
+            ("solid.parting_draft", p)
         }
         Kind::Mirror => {
             need(0, "objects")?;
