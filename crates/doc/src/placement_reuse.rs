@@ -478,6 +478,14 @@ pub(super) fn placement_local_feature(doc: &Document, f: &Feature, before: &Mode
                     None => modified_or_created_bodies_owned_by(doc, before, after, f.component, true),
                 }
         }
+        FeatureKind::PartingDraft { plane, angle: _, method: _, split: _, normal: _, body } => {
+            no_edge_attachments(f)
+                && local_plane(plane, 0)
+                && match body {
+                    Some(name) => body_owned_by(doc, before, &name.0, f.component),
+                    None => modified_or_created_bodies_owned_by(doc, before, after, f.component, true),
+                }
+        }
         FeatureKind::Draft { faces: _, angle: _, neutral, pull: _, body } => {
             no_edge_attachments(f)
                 && local_plane(neutral, 0)

@@ -21899,6 +21899,9 @@ fn eval_feature_kind(
             }
             Ok(())
         }
+        FeatureKind::PartingDraft { plane, angle, method, split, normal, body } => {
+            crate::parting_draft::evaluate(doc, vals, st, f, plane, angle, *method, *split, normal.0, body)
+        }
         FeatureKind::ConstructionPlane { plane } => {
             // On a body face: follow the face as it is now, as a sketch on that face does.
             let pl = match crate::face_anchor::plane_face_anchor(plane) {
@@ -25646,7 +25649,7 @@ fn half_traced(input: &Traced, plane: &Plane, positive: bool) -> Result<Option<T
 /// the face lying in the plane no longer meets the cut exactly, and the boolean nudges its tool
 /// and leaves a slab a few µm thick under the face (#6762). A plane with nothing to drop stays
 /// as it is.
-fn square_to_axes(plane: &Plane) -> Plane {
+pub(crate) fn square_to_axes(plane: &Plane) -> Plane {
     match solidcraft_kernel::affine::axis_squared_axes(plane.x.into(), plane.y.into(), 1e-12) {
         Some([x, y]) => Plane { origin: plane.origin, x: Vec3::new(x[0], x[1], x[2]), y: Vec3::new(y[0], y[1], y[2]) },
         None => *plane,

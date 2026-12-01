@@ -412,7 +412,7 @@ fn faces_under(b: &Body, at: &[Vec3]) -> Result<Vec<usize>> {
 }
 
 /// One point inside each face `faces` of `b`: the centroid of its largest triangle.
-fn face_points(b: &Body, faces: &[usize]) -> Result<Vec<Vec3>> {
+pub(crate) fn face_points(b: &Body, faces: &[usize]) -> Result<Vec<Vec3>> {
     let mesh = b.mesh(&crate::MeshTolerance::chord((b.size() * 1e-3).max(1e-3)))?;
     faces
         .iter()

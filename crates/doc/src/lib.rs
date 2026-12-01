@@ -85,6 +85,7 @@ mod names;
 pub mod naming;
 mod occurrence_tree;
 mod params;
+pub mod parting_draft;
 pub mod persistent_name;
 pub mod physical_material;
 mod piece_names;

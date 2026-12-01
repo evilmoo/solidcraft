@@ -513,6 +513,7 @@ pub use route::cylinder;
 pub use route::default_cell_grid;
 pub use route::develop;
 pub use route::draft;
+pub use route::draft_faces;
 pub use route::dxf;
 pub use route::extrude;
 pub use route::extrude_planar_regions;

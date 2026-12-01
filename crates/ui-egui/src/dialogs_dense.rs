@@ -1638,12 +1638,12 @@ fn additional_rows(app: &mut SolveApp, d: &mut Dialog, ui: &mut egui::Ui) -> boo
         Kind::Stock { margin } => {
             enter |= expr_row(ui, "Margin", margin);
         }
-        Kind::PartingDraft { angle, keep_ends } => {
+        Kind::PartingDraft { angle, enlarge } => {
             enter |= expr_row(ui, "Angle", angle);
-            form_row(ui, "Keep size at", |ui| {
-                let mut i = usize::from(!*keep_ends);
-                ui_kit::segmented(ui, &mut i, &["parting_draft.keep_ends", "parting_draft.keep_parting_line"], Default::default());
-                *keep_ends = i == 0;
+            form_row(ui, "Method", |ui| {
+                let mut i = usize::from(!*enlarge);
+                ui_kit::segmented(ui, &mut i, &["parting_draft.method_enlarge", "parting_draft.method_shrink"], Default::default());
+                *enlarge = i == 0;
             });
         }
         Kind::ScaleInk { factor, .. } => {

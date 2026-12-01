@@ -382,6 +382,17 @@ pub fn draft(b: &Body, faces: &[Vec3], neutral: &Plane, pull: Vec3, angle: f64) 
     }
 }
 
+/// [`draft`] of faces given by their numbers in `b`'s face order, as a feature that sorts the
+/// faces itself has them (Parting Draft, #12626). Each face's point is the one [`draft`] works
+/// out for the faces under the points it is given, so the faces drafted are exactly these.
+pub fn draft_faces(b: &Body, faces: &[usize], neutral: &Plane, pull: Vec3, angle: f64) -> Result<Body> {
+    if let Some(f) = faces.iter().find(|&&f| f >= b.face_count()) {
+        return Err(crate::KernelError::Invalid(format!("draft: the body has no face {f}")));
+    }
+    let points = crate::offset_backend::face_points(b, faces)?;
+    draft(b, &points, neutral, pull, angle)
+}
+
 /// Split the given faces (indices in `body`'s face order) where the tool meets them, with the
 /// body face each face of the result came from (in face order). The solid is unchanged; the
 /// result's history is over `[body]`.

@@ -1,66 +1,66 @@
 {
   "en": {
-    "Keep size at": "Keep size at",
     "Parting plane": "Parting plane",
     "cmd.solid.parting_draft": "Parting Draft",
     "help.solid.parting_draft": "Drafts every wall of a body away from a parting plane, on both sides, without picking faces. Use it on a pattern or a casting that is split at a parting line.",
-    "parting_draft.keep_ends": "Ends (adds material)",
-    "parting_draft.keep_parting_line": "Parting line"
+    "Method": "Method",
+    "parting_draft.method_enlarge": "Enlarge at parting line",
+    "parting_draft.method_shrink": "Shrink at far ends"
   },
   "de": {
-    "Keep size at": "Größe behalten an",
     "Parting plane": "Trennebene",
     "cmd.solid.parting_draft": "Formschräge an Trennebene",
     "help.solid.parting_draft": "Versieht jede Wand eines Körpers beidseitig mit einer Formschräge weg von einer Trennebene, ohne Flächen auszuwählen. Für Modelle und Gussteile, die an einer Trennlinie geteilt werden.",
-    "parting_draft.keep_ends": "Enden (fügt Material hinzu)",
-    "parting_draft.keep_parting_line": "Trennlinie"
+    "Method": "Methode",
+    "parting_draft.method_enlarge": "An der Trennlinie vergrößern",
+    "parting_draft.method_shrink": "An den Enden verkleinern"
   },
   "ja": {
-    "Keep size at": "寸法を保つ位置",
     "Parting plane": "パーティング面",
     "cmd.solid.parting_draft": "パーティング抜き勾配",
     "help.solid.parting_draft": "面を選ばずに、ボディのすべての側壁にパーティング面から離れる向きの抜き勾配を両側に付けます。パーティングラインで分割する木型や鋳物に使います。",
-    "parting_draft.keep_ends": "端 (材料を足す)",
-    "parting_draft.keep_parting_line": "パーティングライン"
+    "Method": "方法",
+    "parting_draft.method_enlarge": "パーティングラインで大きくする",
+    "parting_draft.method_shrink": "端で小さくする"
   },
   "zh": {
-    "Keep size at": "保持尺寸于",
     "Parting plane": "分型面",
     "cmd.solid.parting_draft": "分型面拔模",
     "help.solid.parting_draft": "无需选择面，将实体的每个侧壁从分型面向两侧拔模。用于在分型线处分开的木模或铸件。",
-    "parting_draft.keep_ends": "两端（增加材料）",
-    "parting_draft.keep_parting_line": "分型线"
+    "Method": "方式",
+    "parting_draft.method_enlarge": "在分型线处放大",
+    "parting_draft.method_shrink": "在两端缩小"
   },
   "ko": {
-    "Keep size at": "크기 유지 위치",
     "Parting plane": "파팅 평면",
     "cmd.solid.parting_draft": "파팅 구배",
     "help.solid.parting_draft": "면을 고르지 않고 바디의 모든 벽에 파팅 평면에서 멀어지는 구배를 양쪽으로 줍니다. 파팅 라인에서 나뉘는 목형이나 주물에 사용합니다.",
-    "parting_draft.keep_ends": "끝 (재료 추가)",
-    "parting_draft.keep_parting_line": "파팅 라인"
+    "Method": "방식",
+    "parting_draft.method_enlarge": "파팅 라인에서 키우기",
+    "parting_draft.method_shrink": "끝에서 줄이기"
   },
   "vi": {
-    "Keep size at": "Giữ kích thước tại",
     "Parting plane": "Mặt phân khuôn",
     "cmd.solid.parting_draft": "Góc thoát theo mặt phân khuôn",
     "help.solid.parting_draft": "Tạo góc thoát cho mọi thành của một khối, ra xa mặt phân khuôn ở cả hai phía, mà không cần chọn mặt. Dùng cho mẫu hoặc vật đúc được tách tại đường phân khuôn.",
-    "parting_draft.keep_ends": "Hai đầu (thêm vật liệu)",
-    "parting_draft.keep_parting_line": "Đường phân khuôn"
+    "Method": "Cách",
+    "parting_draft.method_enlarge": "Phóng to tại đường phân khuôn",
+    "parting_draft.method_shrink": "Thu nhỏ ở hai đầu"
   },
   "ar": {
-    "Keep size at": "الحفاظ على المقاس عند",
     "Parting plane": "مستوى الفصل",
     "cmd.solid.parting_draft": "سحب من مستوى الفصل",
     "help.solid.parting_draft": "يضيف زاوية سحب إلى كل جدار في الجسم بعيدًا عن مستوى الفصل، على الجانبين، دون اختيار الأوجه. استخدمه لنموذج أو قطعة مسبوكة تُقسم عند خط الفصل.",
-    "parting_draft.keep_ends": "الطرفان (يضيف مادة)",
-    "parting_draft.keep_parting_line": "خط الفصل"
+    "Method": "الطريقة",
+    "parting_draft.method_enlarge": "تكبير عند خط الفصل",
+    "parting_draft.method_shrink": "تصغير عند الطرفين"
   },
   "he": {
-    "Keep size at": "שמירת המידה ב",
     "Parting plane": "מישור חלוקה",
     "cmd.solid.parting_draft": "שיפוע ממישור חלוקה",
     "help.solid.parting_draft": "מוסיף שיפוע לכל דופן של גוף, הרחק ממישור החלוקה, משני הצדדים, בלי לבחור פאות. לשימוש בדגם או ביציקה שמתחלקים בקו חלוקה.",
-    "parting_draft.keep_ends": "קצוות (מוסיף חומר)",
-    "parting_draft.keep_parting_line": "קו חלוקה"
+    "Method": "שיטה",
+    "parting_draft.method_enlarge": "הגדלה בקו החלוקה",
+    "parting_draft.method_shrink": "הקטנה בקצוות"
   }
 }

@@ -1,3 +1,7 @@
+//! `solid.parting_draft`: one feature that drafts every wall away from a parting plane. Every
+//! expected volume is integrated by hand from the cross-sections the method gives: at a height
+//! `h` from the parting plane a wall is `g − h·tan(angle)` out from where it was, `g` 0 for shrink
+//! and the taller side's height × tan(angle) for enlarge.
 use serde_json::{Value, json};
 
 use crate::Session;
@@ -9,16 +13,30 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
     }
 }
 
-/// The volume and bounding box of the only body.
+/// The total volume, the first body's bounding box, and the number of bodies.
 fn measure(s: &mut Session) -> (f64, Vec<f64>, Vec<f64>, usize) {
     let m = run(s, "inspect.measure", json!({"summary": true}));
     let bodies = m["bodies"].as_array().expect("bodies");
     let b = &bodies[0];
     let v = |k: &str| b["bbox"][k].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect::<Vec<_>>();
-    (b["volume_mm3"].as_f64().expect("volume"), v("min"), v("max"), bodies.len())
+    (m["total"]["volume_mm3"].as_f64().expect("volume"), v("min"), v("max"), bodies.len())
 }
 
-/// Simpson's rule on [a, b]: exact for the cubics below, and close for the pad's arcs.
+/// Each face of `body`: (name, plane normal z if planar, a point's z, area).
+fn faces(s: &mut Session, body: &str) -> Vec<(String, Option<f64>, f64, f64)> {
+    let r = run(s, "model.faces", json!({"body": body}));
+    r["faces"]
+        .as_array()
+        .expect("faces")
+        .iter()
+        .map(|f| {
+            let z = f["point"].as_array().or(f["centroid"].as_array()).and_then(|p| p.get(2)).and_then(Value::as_f64).unwrap_or(f64::NAN);
+            (f["name"].as_str().unwrap_or("").to_string(), f["plane_normal"].as_array().and_then(|n| n.get(2)).and_then(Value::as_f64), z, f["area"].as_f64().unwrap_or(0.0))
+        })
+        .collect()
+}
+
+/// Simpson's rule on [a, b]: exact for the cubics below, close for the pad's arcs.
 fn integrate(f: impl Fn(f64) -> f64, a: f64, b: f64) -> f64 {
     let n = 2000;
     let h = (b - a) / n as f64;
@@ -29,99 +47,234 @@ fn integrate(f: impl Fn(f64) -> f64, a: f64, b: f64) -> f64 {
     sum * h / 3.0
 }
 
-fn t3() -> f64 {
-    3f64.to_radians().tan()
+fn t(deg: f64) -> f64 {
+    deg.to_radians().tan()
 }
 
-fn block() -> Session {
+/// A 40 × 30 box from z = `z0` to `z1`.
+fn block(z0: f64, z1: f64) -> Session {
     let mut s = Session::default();
-    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 30, "center": [0, 0, 0], "body_name": "Part"}));
+    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": z1 - z0, "corner": [-20, -15, z0], "body_name": "Part"}));
     s
 }
 
-/// A 40 × 30 × 30 box across the XY plane: each half tapers away from it. With the size kept at
-/// the parting line, a cross-section `z` from it is (40 − 2zt) × (30 − 2zt); with the size kept at
-/// the ends, (40 + 2(15 − z)t) × (30 + 2(15 − z)t).
+/// The area of the box's section `d` out from its sides.
+fn section(d: f64) -> f64 {
+    (40.0 + 2.0 * d) * (30.0 + 2.0 * d)
+}
+
+fn last_feature(s: &Session) -> u64 {
+    s.doc.features.last().map(|f| f.id).expect("a feature")
+}
+
+fn plane_at(z: f64) -> Value {
+    json!({"origin": [0, 0, z], "normal": [0, 0, 1]})
+}
+
+/// Equal halves, both methods: shrink keeps the parting line's outline; enlarge grows it by
+/// 15·tan, so the ends keep theirs.
 #[test]
-fn a_box_across_the_parting_plane_tapers_away_from_it_on_both_sides() {
-    let t = t3();
-    for (keep, grow) in [("parting_line", false), ("ends", true)] {
-        let mut s = block();
-        let r = run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": "3 deg", "keep": keep}));
-        assert_eq!(r["sides"], json!(2), "{r}");
-        assert_eq!(r["walls"], json!(4), "{r}");
+fn a_box_with_equal_halves_tapers_away_from_the_parting_plane() {
+    let k = t(3.0);
+    for (method, g) in [("shrink", 0.0), ("enlarge", 15.0 * k)] {
+        let mut s = block(-15.0, 15.0);
+        let before = s.doc.features.len();
+        run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": "3 deg", "method": method}));
+        assert_eq!(s.doc.features.len(), before + 1, "{method}: one feature in the timeline");
         let (v, min, max, n) = measure(&mut s);
-        assert_eq!(n, 1, "the halves are joined again");
-        let d = |z: f64| if grow { -(15.0 - z) * t } else { z * t };
-        let want = 2.0 * integrate(|z| (40.0 - 2.0 * d(z)) * (30.0 - 2.0 * d(z)), 0.0, 15.0);
-        assert!((v - want).abs() < 1e-3, "{keep}: {v} against {want}");
-        let x = if grow { 20.0 + 15.0 * t } else { 20.0 };
-        assert!((max[0] - x).abs() < 1e-6 && (min[0] + x).abs() < 1e-6, "{keep}: the widest section is at the parting line: {min:?} {max:?}");
-        assert!((max[2] - 15.0).abs() < 1e-6 && (min[2] + 15.0).abs() < 1e-6, "{keep}: the ends stay where they were");
+        assert_eq!(n, 1, "{method}: the sides are joined");
+        let want = 2.0 * integrate(|h| section(g - h * k), 0.0, 15.0);
+        assert!((v - want).abs() < 1e-3, "{method}: {v} against {want}");
+        assert!((max[0] - (20.0 + g)).abs() < 1e-6 && (min[0] + 20.0 + g).abs() < 1e-6, "{method}: widest at the parting line: {min:?} {max:?}");
     }
 }
 
-/// An obround pad lying across the plane, its round ends' axes in the plane: the ends have natural
-/// draft and are left alone; only the flat sides (y = ±4) are drafted. A section `z` from the
-/// plane is the obround's width there, 18 + 2√(36 − z²), times the sides' distance apart.
+/// Unequal halves (20 above the plane at z = 10, 10 below): enlarge grows both to the taller
+/// side's outline, 20·tan out, so the top keeps its size, the bottom ends 10·tan oversize, and no
+/// face is left in the parting plane (no step).
+#[test]
+fn unequal_halves_meet_on_one_outline_with_no_step() {
+    let k = t(5.0);
+    let mut s = block(0.0, 30.0);
+    run(&mut s, "solid.parting_draft", json!({"plane": plane_at(10.0), "angle": "5 deg"}));
+    let (v, _, max, n) = measure(&mut s);
+    assert_eq!(n, 1);
+    let g = 20.0 * k;
+    let want = integrate(|h| section(g - h * k), 0.0, 20.0) + integrate(|h| section(g - h * k), 0.0, 10.0);
+    assert!((v - want).abs() < 1e-3, "{v} against {want}");
+    assert!((max[0] - (20.0 + g)).abs() < 1e-6, "the parting line's outline: {max:?}");
+    let fs = faces(&mut s, "Part");
+    assert!(!fs.iter().any(|(_, nz, z, _)| nz.is_some_and(|n| n.abs() > 0.999) && (z - 10.0).abs() < 1e-6), "no ledge: {fs:?}");
+    let top = fs.iter().find(|(_, nz, z, _)| nz.is_some_and(|n| n > 0.999) && (z - 30.0).abs() < 1e-6).expect("the top");
+    assert!((top.3 - 1200.0).abs() < 1e-6, "the top keeps its size: {top:?}");
+}
+
+/// A flat-back pattern: the plane lies on the bottom face; everything is drafted up from it, with
+/// no split, and the walls keep their names.
+#[test]
+fn a_plane_on_a_face_drafts_the_whole_body_away_from_it() {
+    let k = t(3.0);
+    let mut s = block(0.0, 20.0);
+    let names: Vec<String> = faces(&mut s, "Part").into_iter().map(|f| f.0).collect();
+    run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 3, "method": "shrink"}));
+    let (v, _, _, n) = measure(&mut s);
+    assert_eq!(n, 1);
+    let want = integrate(|h| section(-h * k), 0.0, 20.0);
+    assert!((v - want).abs() < 1e-3, "{v} against {want}");
+    let after: Vec<String> = faces(&mut s, "Part").into_iter().map(|f| f.0).collect();
+    assert_eq!(after.len(), names.len(), "nothing is cut: {after:?}");
+    for name in &names {
+        assert!(after.contains(name), "`{name}` keeps its name: {after:?}");
+    }
+}
+
+#[test]
+fn a_plane_that_misses_the_body_is_refused() {
+    let mut s = block(0.0, 20.0);
+    let features = s.doc.features.len();
+    let e = s.execute("solid.parting_draft", &json!({"plane": plane_at(-5.0), "angle": 3})).expect_err("refused").to_string();
+    assert!(e.contains("doesn't reach the body"), "{e}");
+    assert_eq!(s.doc.features.len(), features, "nothing was added");
+}
+
+/// An obround pad across the plane, its round ends' axes in it: the ends have natural draft and
+/// are left alone; the flat sides (y = ±4) are drafted. A section `z` from the plane is the
+/// obround's width there, 18 + 2√(36 − z²), times the sides' distance apart.
 #[test]
 fn a_round_whose_axis_lies_in_the_parting_plane_is_left_alone() {
-    let t = t3();
+    let k = t(3.0);
     let mut s = Session::default();
     run(&mut s, "solid.box", json!({"length": 18, "width": 8, "height": 12, "center": [0, 0, 0], "body_name": "Part"}));
     for x in [9, -9] {
         run(&mut s, "solid.cylinder", json!({"radius": 6, "height": 8, "base": [x, -4, 0], "axis": "Y", "operation": "join", "targets": ["Part"]}));
     }
-    let r = run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 3, "keep": "parting_line"}));
-    assert_eq!(r["walls"], json!(2), "{r}");
-    assert!(!r["natural_draft"].as_array().unwrap().is_empty(), "{r}");
+    run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 3, "method": "shrink"}));
     let (v, min, max, _) = measure(&mut s);
-    let want = 2.0 * integrate(|z| (18.0 + 2.0 * (36.0 - z * z).max(0.0).sqrt()) * (8.0 - 2.0 * z * t), 0.0, 6.0);
+    let want = 2.0 * integrate(|z| (18.0 + 2.0 * (36.0 - z * z).max(0.0).sqrt()) * (8.0 - 2.0 * z * k), 0.0, 6.0);
     assert!((v - want).abs() < 1e-2, "{v} against {want}");
     assert!((max[0] - 15.0).abs() < 1e-6 && (min[0] + 15.0).abs() < 1e-6, "the round ends are where they were");
 }
 
 /// Rounds on the vertical edges run along the pull: they are walls, and become cones. A section
-/// is the rounded rectangle offset in by d = zt, its corners' radius 5 − d.
+/// is the rounded rectangle offset by d, its corners' radius 5 + d.
 #[test]
 fn rounds_along_the_pull_are_drafted_with_the_walls() {
-    let t = t3();
-    let mut s = block();
+    let k = t(3.0);
+    let mut s = block(-15.0, 15.0);
     run(&mut s, "solid.fillet", json!({"edges": [[20, 15, 0], [-20, 15, 0], [20, -15, 0], [-20, -15, 0]], "radius": 5}));
-    let r = run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 3}));
-    assert_eq!(r["walls"], json!(8), "{r}");
-    assert_eq!(r["keep"], json!("ends"), "adding material is the default");
+    run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 3}));
     let (v, ..) = measure(&mut s);
-    let a = |d: f64| (40.0 - 2.0 * d) * (30.0 - 2.0 * d) - (4.0 - std::f64::consts::PI) * (5.0 - d).powi(2);
-    let want = 2.0 * integrate(|z| a(-(15.0 - z) * t), 0.0, 15.0);
+    let a = |d: f64| section(d) - (4.0 - std::f64::consts::PI) * (5.0 + d).powi(2);
+    let want = 2.0 * integrate(|h| a((15.0 - h) * k), 0.0, 15.0);
     assert!((v - want).abs() < 1e-3, "{v} against {want}");
 }
 
-/// A round along a top edge runs across the pull, and the kernel can't remake it on a drafted
-/// wall: it is refused by name before anything changes, with the way round it.
+/// A round along a top edge runs across the pull: refused by name before anything changes, with
+/// the way round it.
 #[test]
 fn a_round_across_the_pull_is_refused_by_name_and_nothing_changes() {
-    let mut s = block();
+    let mut s = block(-15.0, 15.0);
     run(&mut s, "solid.fillet", json!({"edges": [[20, 0, 15]], "radius": 3}));
     let (before, ..) = measure(&mut s);
     let features = s.doc.features.len();
     let e = s.execute("solid.parting_draft", &json!({"plane": "XY", "angle": 3})).expect_err("refused").to_string();
-    assert!(e.contains("can't draft this face yet") && e.contains("after the draft"), "{e}");
+    assert!(e.contains("can't draft this face yet") && e.contains("after the draft") && e.contains("blend"), "{e}");
     assert_eq!(s.doc.features.len(), features, "nothing was added");
     assert_eq!(measure(&mut s).0, before);
 }
 
-/// A body on one side of the plane is drafted whole, pulled away from the plane, with no split.
+/// Pieces of walls the plane cuts are tagged by side; with Split, each side is a body of its own,
+/// named as asked, its parting face `F<n>:parting`, and its walls tagged as when joined.
 #[test]
-fn a_body_on_one_side_of_the_plane_is_drafted_whole() {
-    let t = t3();
+fn split_keeps_the_sides_as_named_bodies_with_the_same_face_names() {
+    let mut joined = block(-15.0, 15.0);
+    run(&mut joined, "solid.parting_draft", json!({"plane": "XY", "angle": 3}));
+    let id = last_feature(&joined);
+    let joined_names: Vec<String> = faces(&mut joined, "Part").into_iter().map(|f| f.0).collect();
+    let (pos, neg) = (format!("#[F{id}:split:pos]"), format!("#[F{id}:split:neg]"));
+    assert_eq!(joined_names.iter().filter(|n| n.contains(&pos)).count(), 4, "each wall's upper piece: {joined_names:?}");
+    assert_eq!(joined_names.iter().filter(|n| n.contains(&neg)).count(), 4, "each wall's lower piece: {joined_names:?}");
+    let (joined_volume, ..) = measure(&mut joined);
+
+    for names in [json!(null), json!(["Cope", "Drag"])] {
+        let mut s = block(-15.0, 15.0);
+        let mut p = json!({"plane": "XY", "angle": 3, "split": true});
+        if !names.is_null() {
+            p["body_names"] = names.clone();
+        }
+        run(&mut s, "solid.parting_draft", p);
+        let (up, down) = if names.is_null() { ("Part (pos)", "Part (neg)") } else { ("Cope", "Drag") };
+        let (v, _, _, n) = measure(&mut s);
+        assert_eq!(n, 2, "{names}: two bodies");
+        assert!((v - joined_volume).abs() < 1e-3, "{names}: the sides add up to the joined part: {v} against {joined_volume}");
+        let split_id = last_feature(&s);
+        for (body, tag) in [(up, "pos"), (down, "neg")] {
+            let fs: Vec<String> = faces(&mut s, body).into_iter().map(|f| f.0).collect();
+            assert!(fs.contains(&format!("F{split_id}:parting")), "{body}: its parting face: {fs:?}");
+            let tagged: Vec<&String> = fs.iter().filter(|n| n.contains(&format!("#[F{split_id}:split:{tag}]"))).collect();
+            assert_eq!(tagged.len(), 4, "{body}: its walls tagged {tag}: {fs:?}");
+            for name in tagged {
+                let joined_form = name.replace(&format!("F{split_id}:"), &format!("F{id}:"));
+                assert!(joined_names.contains(&joined_form), "{body}: `{name}` is named as when joined: {joined_names:?}");
+            }
+        }
+    }
+}
+
+/// The faces are sorted and named again on every rebuild: after the box gets taller, the same
+/// names come back.
+#[test]
+fn face_names_come_back_after_an_upstream_edit() {
     let mut s = Session::default();
-    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 20, "corner": [-20, -15, 0], "body_name": "Part"}));
-    let r = run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 3, "keep": "parting_line"}));
-    assert_eq!(r["sides"], json!(1), "{r}");
+    run(&mut s, "parameters.add", json!({"name": "H", "expression": "30 mm"}));
+    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": "H", "corner": [-20, -15, -10], "body_name": "Part"}));
+    run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 3}));
+    let mut before: Vec<String> = faces(&mut s, "Part").into_iter().map(|f| f.0).collect();
+    run(&mut s, "parameters.change", json!({"name": "H", "expression": "50 mm"}));
+    let (_, _, max, _) = measure(&mut s);
+    assert!((max[2] - 40.0).abs() < 1e-6, "the box is taller: {max:?}");
+    let mut after: Vec<String> = faces(&mut s, "Part").into_iter().map(|f| f.0).collect();
+    before.sort();
+    after.sort();
+    assert_eq!(after, before);
+}
+
+/// Editing the feature after it is made: a new angle rebuilds it in place.
+#[test]
+fn editing_the_angle_rebuilds_the_feature_in_place() {
+    let k = t(5.0);
+    let mut s = block(-15.0, 15.0);
+    run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 3, "method": "shrink"}));
+    let id = last_feature(&s);
+    run(&mut s, "timeline.redefine", json!({"feature": id, "command": "solid.parting_draft", "params": {"plane": "XY", "angle": 5, "method": "shrink"}}));
     let (v, ..) = measure(&mut s);
-    let want = integrate(|z| (40.0 - 2.0 * z * t) * (30.0 - 2.0 * z * t), 0.0, 20.0);
+    let want = 2.0 * integrate(|h| section(-h * k), 0.0, 15.0);
     assert!((v - want).abs() < 1e-3, "{v} against {want}");
+}
+
+#[test]
+fn one_undo_takes_the_parting_draft_back() {
+    let mut s = block(-15.0, 15.0);
+    let features = s.doc.features.len();
+    let (before, ..) = measure(&mut s);
+    run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 3}));
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(s.doc.features.len(), features);
+    assert_eq!(measure(&mut s).0, before);
+}
+
+/// The saved form reads back as the same feature, with its defaults left out.
+#[test]
+fn the_feature_saves_and_reads_back() {
+    let mut s = block(-15.0, 15.0);
+    run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 3, "split": true}));
+    let kind = &s.doc.features.last().expect("the feature").kind;
+    let saved = serde_json::to_value(kind).expect("saved");
+    assert_eq!(saved["type"], json!("parting_draft"), "{saved}");
+    assert!(saved.get("method").is_none(), "enlarge, the default, is left out: {saved}");
+    assert_eq!(saved["split"], json!(true), "{saved}");
+    let back: solidcraft_doc::FeatureKind = serde_json::from_value(saved.clone()).expect("read back");
+    assert_eq!(serde_json::to_value(&back).expect("saved again"), saved);
 }
 
 #[test]
@@ -129,25 +282,11 @@ fn bad_parameters_are_refused() {
     for (p, want) in [
         (json!({"plane": "XY", "angle": 0}), "more than 0 deg"),
         (json!({"plane": "XY", "angle": 50}), "less than 45 deg"),
-        (json!({"plane": "XY", "angle": 3, "keep": "middle"}), "unknown keep"),
+        (json!({"plane": "XY", "angle": 3, "method": "middle"}), "unknown method"),
         (json!({"plane": "XY", "angle": 3, "body": "Nope"}), "no body"),
     ] {
-        let mut s = block();
+        let mut s = block(-15.0, 15.0);
         let e = s.execute("solid.parting_draft", &p).expect_err("refused").to_string();
         assert!(e.contains(want), "{p}: {e}");
     }
-}
-
-/// The split, both drafts and the join are one step: one undo takes them all back.
-#[test]
-fn one_undo_takes_the_whole_parting_draft_back() {
-    let mut s = block();
-    let features = s.doc.features.len();
-    let (before, ..) = measure(&mut s);
-    run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 3}));
-    assert_eq!(s.doc.features.len(), features + 4, "a split, two drafts and a join");
-    run(&mut s, "edit.undo", json!({}));
-    assert_eq!(s.doc.features.len(), features);
-    let (after, _, _, n) = measure(&mut s);
-    assert_eq!((after, n), (before, 1));
 }

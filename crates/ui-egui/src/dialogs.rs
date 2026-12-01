@@ -263,9 +263,10 @@ crate::dialog_descriptor::dialog_descriptors! {
         ; custom {
             /// Pick a plane or planar face; the sketch starts on it at once.
             Sketch,
-            /// Parting Draft (a prototype, #12626): the parting plane, the angle and where the
-            /// walls keep their size; the body is the only one unless one is picked.
-            PartingDraft { angle: String, keep_ends: bool },
+            /// Parting Draft (a prototype, #12626): the parting plane, the angle and the method
+            /// (enlarge at the parting line, or shrink at the far ends); the body is the only one
+            /// unless one is picked.
+            PartingDraft { angle: String, enlarge: bool },
             ScaleInk { strokes: Vec<Value>, factor: String },
             EditInk(crate::brush_3d::EditStroke),
             Extrude {
@@ -1238,7 +1239,7 @@ impl Dialog {
             }
             "sketch.create" => Dialog::new(Kind::Sketch, vec![SelInput::new("Plane", PLANES | PLANAR_FACES, false)]),
             "solid.parting_draft" => Dialog::new(
-                Kind::PartingDraft { angle: "3 deg".into(), keep_ends: true },
+                Kind::PartingDraft { angle: "3 deg".into(), enlarge: true },
                 vec![SelInput::new("Parting plane", PLANES | PLANAR_FACES, false), SelInput::new("Body", BODIES, false)],
             ),
             "sketch.intersect" => {
@@ -8012,10 +8013,10 @@ fn dialog_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, S
             let neutral = plane_value(s, sels(d, 1).first()).ok_or("the neutral plane must be a plane or a planar face")?;
             ("solid.draft", json!({"body": body, "faces": face_points(0), "neutral": neutral}))
         }
-        Kind::PartingDraft { angle, keep_ends } => {
+        Kind::PartingDraft { angle, enlarge } => {
             need(0, "the parting plane")?;
             let plane = plane_value(s, sels(d, 0).first()).ok_or("the parting plane must be a plane or a planar face")?;
-            let mut p = json!({"plane": plane, "angle": angle, "keep": if *keep_ends { "ends" } else { "parting_line" }});
+            let mut p = json!({"plane": plane, "angle": angle, "method": if *enlarge { "enlarge" } else { "shrink" }});
             if let Some(body) = sels(d, 1).body_names().first() {
                 p["body"] = json!(body);
             }
