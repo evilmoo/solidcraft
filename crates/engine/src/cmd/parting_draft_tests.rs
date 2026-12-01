@@ -221,6 +221,31 @@ fn split_keeps_the_sides_as_named_bodies_with_the_same_face_names() {
     }
 }
 
+/// With Split, the sides keep their names through a rebuild: each build leaves the names of the
+/// bodies it made on the feature, side by side, and the next one reads them back in that order.
+#[test]
+fn split_bodies_keep_their_names_after_an_upstream_edit() {
+    for (names, up, down) in [(json!(null), "Part (pos)", "Part (neg)"), (json!(["Cope", "Drag"]), "Cope", "Drag")] {
+        let mut s = Session::default();
+        run(&mut s, "parameters.add", json!({"name": "H", "expression": "30 mm"}));
+        run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": "H", "corner": [-20, -15, -10], "body_name": "Part"}));
+        let mut p = json!({"plane": "XY", "angle": 3, "split": true});
+        if !names.is_null() {
+            p["body_names"] = names.clone();
+        }
+        run(&mut s, "solid.parting_draft", p);
+        for height in ["50 mm", "40 mm"] {
+            run(&mut s, "parameters.change", json!({"name": "H", "expression": height}));
+            let st = s.model.state();
+            let mut bodies: Vec<&str> = st.bodies.iter().map(|b| b.name.as_str()).collect();
+            bodies.sort_unstable();
+            let mut want = vec![up, down];
+            want.sort_unstable();
+            assert_eq!(bodies, want, "{names} at H = {height}");
+        }
+    }
+}
+
 /// The faces are sorted and named again on every rebuild: after the box gets taller, the same
 /// names come back.
 #[test]

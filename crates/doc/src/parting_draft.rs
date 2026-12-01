@@ -103,6 +103,16 @@ fn heights(b: &kernel::Body, plane: &Plane) -> Result<(f64, f64)> {
     Ok((lo, hi))
 }
 
+/// Whether `plane` only touches `b`, on one side of it (a flat-back pattern): it neither crosses
+/// the body nor misses it.
+pub fn lies_on_a_face(b: &kernel::Body, plane: &Plane) -> bool {
+    let on_plane = (b.size() * 1e-9).max(1e-9);
+    let Ok((lo, hi)) = heights(b, plane) else { return false };
+    let reaches = lo <= on_plane && hi >= -on_plane;
+    let crosses = lo < -on_plane && hi > on_plane;
+    reaches && !crosses
+}
+
 /// `plane` turned to face `side` (+1 its own way, −1 the other).
 fn facing(plane: &Plane, side: f64) -> Plane {
     if side > 0.0 { *plane } else { Plane { y: plane.y * -1.0, ..*plane } }
@@ -292,17 +302,19 @@ pub(crate) fn evaluate(
         // The same tags as when joined, so turning Split on or off renames no face.
         let pos_pieces = pos.pieces(&crossing, "pos");
         let neg_pieces = neg.pieces(&crossing, "neg");
-        let mut first = mb.remade(pos.drafted.with_pieces(pos_pieces));
-        first.name = free_name(st, named(0, format!("{} (pos)", mb.name)));
-        let second_name = named(1, format!("{} (neg)", mb.name));
-        if let Some(slot) = st.bodies.get_mut(i) {
-            *slot = first;
+        // Both sides are bodies this feature makes, the normal's side first: the names each
+        // build leaves on the feature (`body_names`, one per body it made, in order) then
+        // read back side by side on the next build.
+        let names = [named(0, format!("{} (pos)", mb.name)), named(1, format!("{} (neg)", mb.name))];
+        // In the body's place in the list, so the Browser keeps its order.
+        st.bodies.remove(i);
+        for (k, (want, made)) in names.into_iter().zip([pos.drafted.with_pieces(pos_pieces), neg.drafted.with_pieces(neg_pieces)]).enumerate() {
+            let mut side = ModelBody::traced_new(free_name(st, want), made, f.id);
+            side.component = mb.component;
+            side.transferred = true;
+            side.source_transform = mb.source_transform;
+            st.bodies.insert((i + k).min(st.bodies.len()), side);
         }
-        let mut piece = ModelBody::traced_new(free_name(st, second_name), neg.drafted.with_pieces(neg_pieces), f.id);
-        piece.component = mb.component;
-        piece.transferred = true;
-        piece.source_transform = mb.source_transform;
-        st.bodies.push(piece);
         return Ok(());
     }
 

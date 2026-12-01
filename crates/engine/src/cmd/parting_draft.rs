@@ -28,7 +28,8 @@ pub static COMMANDS: &[CommandSpec] =
             "the body is refused, one on a face of it (a flat-back pattern) drafts the whole body away from it); ",
             "angle: expr; ",
             "method?: enlarge|shrink (enlarge, the default: both sides grow to one outline at the parting line and the taller ",
-            "side's far end keeps its size, adding material; shrink: the walls keep their size at the parting line and get smaller ",
+            "side's far end keeps its size, adding material; the shorter side's far end comes out oversize by (the taller side's ",
+            "height − the shorter side's height) × tan(angle); shrink: the walls keep their size at the parting line and get smaller ",
             "toward the far ends, removing material); ",
             "split?: bool (keep the two sides as separate bodies; default false); ",
             "body_names?: [name on the normal's side, name on the other side] (with split; default `<body> (pos)`, `<body> (neg)`); ",
@@ -68,6 +69,26 @@ fn parting_draft(s: &mut Session, p: &Value) -> Result<Value> {
         },
     };
     super::features::add_feature(s, p, FeatureKind::PartingDraft { plane, angle, method, split, normal: Dir(normal), body })
+}
+
+impl Session {
+    /// Whether `plane` (as `solid.parting_draft` takes it) only touches `body` (or the only body):
+    /// a flat-back pattern, drafted whole, with nothing to split. False when either can't be
+    /// read, or the plane crosses the body or misses it.
+    pub fn parting_draft_flat_back(&self, plane: &Value, body: Option<&str>) -> bool {
+        let Ok(plane) = super::features::plane_param_named(self, Some(plane), "solid.parting_draft", "plane") else { return false };
+        let (vals, _) = self.doc.param_values();
+        let st = self.model.state();
+        let Ok(plane) = self.doc.resolve_plane_in(&vals, &plane, 0, self.active_component, Some(&st)) else { return false };
+        let b = match body {
+            Some(name) => st.body(name),
+            None => match st.bodies.as_slice() {
+                [only] => Some(only),
+                _ => None,
+            },
+        };
+        b.is_some_and(|b| solidcraft_doc::parting_draft::lies_on_a_face(&b.body, &plane))
+    }
 }
 
 #[cfg(test)]

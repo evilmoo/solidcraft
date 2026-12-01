@@ -266,7 +266,7 @@ crate::dialog_descriptor::dialog_descriptors! {
             /// Parting Draft (a prototype, #12626): the parting plane, the angle and the method
             /// (enlarge at the parting line, or shrink at the far ends); the body is the only one
             /// unless one is picked.
-            PartingDraft { angle: String, enlarge: bool },
+            PartingDraft { angle: String, enlarge: bool, split: bool, pos_name: String, neg_name: String },
             ScaleInk { strokes: Vec<Value>, factor: String },
             EditInk(crate::brush_3d::EditStroke),
             Extrude {
@@ -1238,10 +1238,21 @@ impl Dialog {
                 return Some(Dialog::new(Kind::ScaleInk { strokes, factor: "2".into() }, vec![]));
             }
             "sketch.create" => Dialog::new(Kind::Sketch, vec![SelInput::new("Plane", PLANES | PLANAR_FACES, false)]),
-            "solid.parting_draft" => Dialog::new(
-                Kind::PartingDraft { angle: "3 deg".into(), enlarge: true },
-                vec![SelInput::new("Parting plane", PLANES | PLANAR_FACES, false), SelInput::new("Body", BODIES, false)],
-            ),
+            "solid.parting_draft" => {
+                let mut d = Dialog::new(
+                    Kind::PartingDraft { angle: "3 deg".into(), enlarge: true, split: false, pos_name: String::new(), neg_name: String::new() },
+                    vec![
+                        SelInput::new("Parting plane", PLANES | PLANAR_FACES, false).tip("ui.parting_draft.plane_tip"),
+                        SelInput::new("Body", BODIES, false).tip("ui.parting_draft.body_tip"),
+                    ],
+                );
+                // The draft takes the only body when none is named: show it.
+                let st = s.model.state();
+                if let ([only], Some(inp)) = (st.bodies.as_slice(), d.inputs.get_mut(1)) {
+                    inp.items = vec![Sel::Body { name: only.name.clone() }];
+                }
+                d
+            }
             "sketch.intersect" => {
                 let bodies = s.selection.iter().any(|sel| matches!(sel, Sel::Body { .. }));
                 Dialog::new(
@@ -2039,9 +2050,10 @@ impl Dialog {
 
     /// The chat's picker takes a step or a body clicked in the History or the Browser into the
     /// list that takes it, whichever list is active (#11318): make that list the active one.
-    /// Other dialogs keep their active input.
+    /// So does Parting Draft, whose plane and body fields take different things. Other dialogs
+    /// keep their active input.
     pub(crate) fn activate_input_taking(&mut self, accept: Accept) {
-        if !matches!(self.kind, Kind::ChatContext) || self.active_input().is_some_and(|i| i.accept & accept != 0) {
+        if !matches!(self.kind, Kind::ChatContext | Kind::PartingDraft { .. }) || self.active_input().is_some_and(|i| i.accept & accept != 0) {
             return;
         }
         if let Some(i) = self.inputs.iter().position(|i| i.accept & accept != 0) {
@@ -8013,12 +8025,20 @@ fn dialog_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, S
             let neutral = plane_value(s, sels(d, 1).first()).ok_or("the neutral plane must be a plane or a planar face")?;
             ("solid.draft", json!({"body": body, "faces": face_points(0), "neutral": neutral}))
         }
-        Kind::PartingDraft { angle, enlarge } => {
+        Kind::PartingDraft { angle, enlarge, split, pos_name, neg_name } => {
             need(0, "the parting plane")?;
             let plane = plane_value(s, sels(d, 0).first()).ok_or("the parting plane must be a plane or a planar face")?;
             let mut p = json!({"plane": plane, "angle": angle, "method": if *enlarge { "enlarge" } else { "shrink" }});
             if let Some(body) = sels(d, 1).body_names().first() {
                 p["body"] = json!(body);
+            }
+            if *split {
+                p["split"] = json!(true);
+                // A name left empty takes the default, `<body> (pos)` or `<body> (neg)`.
+                let (pos, neg) = (pos_name.trim(), neg_name.trim());
+                if !pos.is_empty() || !neg.is_empty() {
+                    p["body_names"] = json!([pos, neg]);
+                }
             }
             ("solid.parting_draft", p)
         }
@@ -10093,6 +10113,17 @@ fn geo_sel(s: &Session, g: &solidcraft_engine::doc::construct::GeoRef) -> Option
     }
 }
 
+/// Whether Parting Draft's picked plane only touches its body (a flat-back pattern): then there
+/// is one side, and Split body has nothing to split.
+pub(crate) fn parting_draft_flat_back(s: &Session, inputs: &[SelInput]) -> bool {
+    let Some(plane) = plane_value(s, inputs.first().and_then(|i| i.items.first())) else { return false };
+    let body = inputs.get(1).and_then(|i| i.items.first()).and_then(|x| match x {
+        Sel::Body { name } => Some(name.as_str()),
+        _ => None,
+    });
+    s.parting_draft_flat_back(&plane, body)
+}
+
 pub(crate) fn plane_sel(s: &Session, pl: &PlaneRef) -> Option<Sel> {
     match pl {
         PlaneRef::Origin { name } => Some(Sel::Plane { name: name.clone() }),
@@ -10482,6 +10513,23 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
                     .or_else(|| face_sel(s, face.0))
                     .into_iter()
                     .collect();
+            }
+            d
+        }
+        FeatureKind::PartingDraft { plane, angle, method, split, body, .. } => {
+            let mut d = start("solid.parting_draft")?;
+            d.kind = Kind::PartingDraft {
+                angle: shown_expr(angle, ValueKind::Angle),
+                enlarge: method.is_enlarge(),
+                split: *split,
+                pos_name: f.body_names.first().cloned().unwrap_or_default(),
+                neg_name: f.body_names.get(1).cloned().unwrap_or_default(),
+            };
+            if let Some(inp) = d.inputs.get_mut(0) {
+                inp.items = plane_sel(s, plane).into_iter().collect();
+            }
+            if let (Some(inp), Some(name)) = (d.inputs.get_mut(1), body) {
+                inp.items = vec![Sel::Body { name: name.0.clone() }];
             }
             d
         }

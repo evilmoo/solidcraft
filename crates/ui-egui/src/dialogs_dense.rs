@@ -1638,13 +1638,41 @@ fn additional_rows(app: &mut SolveApp, d: &mut Dialog, ui: &mut egui::Ui) -> boo
         Kind::Stock { margin } => {
             enter |= expr_row(ui, "Margin", margin);
         }
-        Kind::PartingDraft { angle, enlarge } => {
-            enter |= expr_row(ui, "Angle", angle);
-            form_row(ui, "Method", |ui| {
-                let mut i = usize::from(!*enlarge);
-                ui_kit::segmented(ui, &mut i, &["parting_draft.method_enlarge", "parting_draft.method_shrink"], Default::default());
-                *enlarge = i == 0;
+        Kind::PartingDraft { angle, enlarge, split, pos_name, neg_name } => {
+            let row = ui.scope(|ui| expr_row(ui, "Angle", angle));
+            enter |= row.inner;
+            row.response.backing_on_hover_text(tr!("ui.parting_draft.angle_tip"));
+            let row = ui.scope(|ui| {
+                form_row(ui, "Method", |ui| {
+                    let mut i = usize::from(!*enlarge);
+                    ui_kit::segmented(ui, &mut i, &["parting_draft.method_enlarge", "parting_draft.method_shrink"], Default::default());
+                    *enlarge = i == 0;
+                })
             });
+            row.response.backing_on_hover_text(format!(
+                "{}\n{}: {}\n{}: {}",
+                tr!("ui.parting_draft.method_tip"),
+                tr!("parting_draft.method_enlarge"),
+                tr!("ui.parting_draft.enlarge_tip"),
+                tr!("parting_draft.method_shrink"),
+                tr!("ui.parting_draft.shrink_tip")
+            ));
+            // A plane on a face of the part leaves one side: nothing to split, and the row says why.
+            let flat_back = crate::dialogs::parting_draft_flat_back(&app.session, &d.inputs);
+            let row = ui.add_enabled_ui(!flat_back, |ui| ui_kit::row(ui, tr!("ui.parting_draft.split"), |ui| ui_kit::checkbox(ui, "", split)));
+            if flat_back {
+                row.response.backing_on_disabled_hover_text(tr!("ui.parting_draft.split_flat_back"));
+            } else {
+                row.response.backing_on_hover_text(tr!("ui.parting_draft.split_tip"));
+            }
+            if *split && !flat_back {
+                let row = ui.scope(|ui| ui_kit::text_row(ui, "ui.parting_draft.pos_name", pos_name, "<body> (pos)").0);
+                enter |= row.inner;
+                row.response.backing_on_hover_text(tr!("ui.parting_draft.pos_name_tip"));
+                let row = ui.scope(|ui| ui_kit::text_row(ui, "ui.parting_draft.neg_name", neg_name, "<body> (neg)").0);
+                enter |= row.inner;
+                row.response.backing_on_hover_text(tr!("ui.parting_draft.neg_name_tip"));
+            }
         }
         Kind::ScaleInk { factor, .. } => {
             enter |= expr_row_positive(ui, "Scale factor", factor);
