@@ -137,6 +137,20 @@ fn a_plane_that_misses_the_body_is_refused() {
     assert_eq!(s.doc.features.len(), features, "nothing was added");
 }
 
+/// Shrink at a steep angle on a tall, narrow box: the 30 mm walls would narrow by
+/// 100 × tan(44°) ≈ 97 mm per side, past each other, so the kernel refuses. The refusal says what
+/// to change, not the kernel's internal checks, and nothing changes.
+#[test]
+fn a_shrink_angle_too_steep_for_the_body_says_what_to_change() {
+    let mut s = block(-100.0, 100.0);
+    let (before, ..) = measure(&mut s);
+    let features = s.doc.features.len();
+    let e = s.execute("solid.parting_draft", &json!({"plane": "XY", "angle": 44, "method": "shrink"})).expect_err("refused").to_string();
+    assert!(e.contains("with Shrink") && e.contains("smaller angle") && !e.contains("local operation"), "{e}");
+    assert_eq!(s.doc.features.len(), features, "nothing was added");
+    assert_eq!(measure(&mut s).0, before);
+}
+
 /// An obround pad across the plane, its round ends' axes in it: the ends have natural draft and
 /// are left alone; the flat sides (y = ±4) are drafted. A section `z` from the plane is the
 /// obround's width there, 18 + 2√(36 − z²), times the sides' distance apart.

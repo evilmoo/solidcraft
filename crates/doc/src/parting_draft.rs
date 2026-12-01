@@ -204,6 +204,20 @@ fn half(input: &Traced, plane: &Plane, positive: bool) -> Result<Option<Traced>>
     Ok(Some(Traced::step(part, &[input, &tool])))
 }
 
+/// The kernel's refusal to draft `which`, in the user's words. With Shrink the likely cause
+/// is an angle too steep for the body: a wall narrows to nothing before its far end. The kernel's
+/// own words name its internal checks, which tell the user nothing.
+fn refusal(e: kernel::KernelError, method: PartingMethod, which: &str) -> DocError {
+    match (method, &e) {
+        (PartingMethod::Shrink, kernel::KernelError::Failed(_) | kernel::KernelError::Invalid(_) | kernel::KernelError::TooLarge(_)) => {
+            DocError::Invalid(format!(
+                "can't draft {which} at this angle with Shrink: most likely a wall narrows to nothing before its far end. Use a smaller angle, or Enlarge"
+            ))
+        }
+        _ => DocError::Kernel(e),
+    }
+}
+
 /// Rebuilds a Parting Draft feature `f` in `st`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn evaluate(
@@ -265,12 +279,12 @@ pub(crate) fn evaluate(
         };
         facing(&Plane { origin: pl.origin + n * (side * d), ..pl }, side)
     };
-    let draft_side = |cut: Traced, side: f64| -> Result<Side> {
+    let draft_side = |cut: Traced, side: f64, which: &str| -> Result<Side> {
         let walls = faces_with(&cut.body, n, &pl, on_plane, Role::Wall);
         if walls.is_empty() {
             return Ok(Side { drafted: cut.clone(), cut, did_draft: false });
         }
-        let drafted = kernel::draft_faces(&cut.body, &walls, &neutral(side), n * side, a)?;
+        let drafted = kernel::draft_faces(&cut.body, &walls, &neutral(side), n * side, a).map_err(|e| refusal(e, method, which))?;
         Ok(Side { drafted: Traced::step(drafted, &[&cut]), cut, did_draft: true })
     };
     let input = mb.traced();
@@ -279,7 +293,7 @@ pub(crate) fn evaluate(
     if lo >= -on_plane || hi <= on_plane {
         let side = if hi > on_plane { 1.0 } else { -1.0 };
         // Nothing is cut, so every wall keeps its name.
-        let made = draft_side(input, side)?;
+        let made = draft_side(input, side, "the walls")?;
         if let Some(slot) = st.bodies.get_mut(i) {
             *slot = mb.remade(made.drafted);
         }
@@ -289,8 +303,8 @@ pub(crate) fn evaluate(
     let cut = |positive: bool| -> Result<Traced> {
         half(&input, &pl, positive)?.ok_or_else(|| DocError::Invalid("the parting plane left nothing on one side".into()))
     };
-    let pos = draft_side(cut(true)?, 1.0)?;
-    let neg = draft_side(cut(false)?, -1.0)?;
+    let pos = draft_side(cut(true)?, 1.0, "the walls on the pos side")?;
+    let neg = draft_side(cut(false)?, -1.0, "the walls on the neg side")?;
     // The faces the plane cuts: those with a piece on each side. Only their pieces get side tags
     // (`#[F<n>:split:pos]`); a wall on one side is only tilted and keeps its name.
     let crossing: BTreeSet<usize> = pos.input_faces().intersection(&neg.input_faces()).copied().collect();
