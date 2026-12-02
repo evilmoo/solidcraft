@@ -48,7 +48,10 @@ path = "tests/panic_fuzz.rs"
 [features]
 # SolidCraft #12626 experiment: full-round ends follow drafted walls (tangent plane and
 # cylinder edges slide onto their new touching line). Off by default.
-full_round_follow = ["poc_reach_fallback"]
+full_round_follow = ["poc_reach_fallback", "poc_lenient_cone"]
+# SolidCraft #12626 POC: a cylinder or cone drafted from a form a few 1e-11 off its circle (solver
+# noise in a sketch arc) is accepted within 1e-8 mm instead of to rounding. Off by default.
+poc_lenient_cone = []
 # SolidCraft #12626 POC: where an extension reach has no certified bound, upstream's margin
 # (five half-radii of the bounding sphere) instead of a refusal; SOLIDCRAFT_PD_DEBUG_DIR dumps
 # the extended surfaces. Off by default.

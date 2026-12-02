@@ -678,6 +678,14 @@ impl Cone {
             base_radius: d.r0,
             semi_angle_deg: det::atan(d.sense * d.turned).to_degrees(),
         };
+        #[cfg(feature = "poc_lenient_cone")]
+        let surface = match support.build(k, form.copy()) {
+            // (SolidCraft #12626 POC) a sketch arc a solver left 1e-11 off its circle: the cone
+            // agrees with its form to well within the tolerance, though not to rounding
+            Err(e) if e.to_string().contains("not its NURBS form's parametrisation") => support.build_within(k, form, 1e-8)?,
+            other => other?,
+        };
+        #[cfg(not(feature = "poc_lenient_cone"))]
         let surface = support.build(k, form)?;
         match surface.kind() {
             SurfaceKind::Cone(cone) => Ok((**cone).clone()),

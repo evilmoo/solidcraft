@@ -2340,6 +2340,41 @@ enum Reading {
     AboutAxis,
 }
 
+/// (SolidCraft #12626 POC, `poc_lenient_cone`) [`AnalyticSupport::build`] for a cylinder or
+/// cone whose form agrees with the analytic surface to within `tol` (mm) at the form's Greville
+/// points, rather than to rounding: a cone drafted from a sketch arc whose ends a solver left
+/// 1e-11 off its circle. Not certified; for the POC only.
+#[cfg(feature = "poc_lenient_cone")]
+impl AnalyticSupport {
+    /// [`Self::build`] within `tol` (mm) at the form's Greville points (the impl's note).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::build`]; the refusal of a form farther than `tol` from every reading.
+    pub fn build_within(&self, k: &Kernel, form: BSplineSurface, tol: f64) -> Result<Surface> {
+        if !self.reads_about_axis() || !self.placement_is_square() {
+            return self.build(k, form);
+        }
+        for reading in [Reading::Recognised, Reading::AboutAxis] {
+            if let Ok(surface) = self.on_form(k, &form, reading) {
+                let mut worst = 0.0_f64;
+                for u in greville(&form, true)? {
+                    for v in greville(&form, false)? {
+                        let uv = Vec2::new(u, v);
+                        let step_uv = surface.convert_uv_from_nurbs_to_step(k, uv)?;
+                        let d = (surface.evaluate_step_point(k, step_uv)? - form.evaluate_point(uv)?).length();
+                        worst = if d.is_nan() { f64::INFINITY } else { worst.max(d) };
+                    }
+                }
+                if worst <= tol {
+                    return Ok(surface);
+                }
+            }
+        }
+        Err(not_form())
+    }
+}
+
 /// [`AnalyticSupport::build`]'s refusal of a surface that is not its form's parametrisation.
 fn not_form() -> SolidError {
     SolidError::invalid_input(

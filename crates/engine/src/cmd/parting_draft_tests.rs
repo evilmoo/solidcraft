@@ -387,3 +387,20 @@ fn a_cone_cut_through_its_axis_is_left_alone() {
     let (_, _, _, bodies) = measure(&mut s);
     assert_eq!(bodies, 1);
 }
+
+/// (POC, `full_round_follow`) Model A's Boss alone: its sketch's arc ends sit about 1e-11 off
+/// their circles (the solver's last bits), so the drafted arc's cone matches its form to well
+/// within the tolerance but not to rounding, which the strict check refused. Parted through
+/// its middle on YZ, it drafts.
+#[cfg(feature = "full_round_follow")]
+#[test]
+fn a_boss_whose_sketch_arcs_carry_solver_noise_drafts() {
+    let mut s = Session::default();
+    let sketch: Value = serde_json::from_str(r#"{"feature": {"id": 10, "least_face_piece_order": true, "name": "BossSketch", "plane": {"name": "YZ", "type": "origin"}, "sketch": {"constraints": [{"a": 0, "b": 1, "id": "k1", "type": "tangent"}, {"a": 2, "b": 1, "id": "k2", "type": "tangent"}, {"a": 0, "b": 3, "id": "k3", "type": "tangent"}, {"a": 2, "b": 3, "id": "k4", "type": "tangent"}, {"a": 3, "b": 1, "id": "k5", "type": "equal"}, {"id": "k6", "l": 4, "p": 7, "type": "midpoint"}, {"id": "k7", "l": 0, "param": "d7", "type": "length", "value": 15.875}, {"c": 1, "id": "k8", "param": "d8", "type": "diameter", "value": 12.7}, {"id": "k9", "p": 0, "param": "d10", "q": 5, "type": "distance_x", "value": 12.7}, {"id": "k10", "p": 0, "param": "d11", "q": 5, "type": "distance_y", "value": 138.11249999999998}, {"id": "k11", "l": 4, "type": "vertical"}], "counters": {"a": 2, "k": 11, "l": 3, "p": 5}, "curves": [{"a": 1, "b": 2, "construction": false, "id": "l1", "type": "line"}, {"a": 2, "b": 3, "c": 5, "construction": false, "id": "a1", "type": "arc"}, {"a": 3, "b": 4, "construction": false, "id": "l2", "type": "line"}, {"a": 4, "b": 1, "c": 6, "construction": false, "id": "a2", "type": "arc"}, {"a": 6, "b": 5, "construction": true, "id": "l3", "type": "line"}], "points": [{"fixed": true, "id": "origin", "pos": [0.0, 0.0]}, {"fixed": false, "id": "p1", "pos": [19.049999999999997, 122.23749999999998]}, {"fixed": false, "id": "p2", "pos": [19.049999999999997, 138.11249999999998]}, {"fixed": false, "id": "p3", "pos": [6.349999999993383, 138.11249999998583]}, {"fixed": false, "id": "p4", "pos": [6.350000000011292, 122.23749999997997]}, {"fixed": false, "id": "a1.center", "pos": [12.7, 138.11249999999998]}, {"fixed": false, "id": "a2.center", "pos": [12.7, 122.23749999999998]}, {"fixed": false, "id": "p5", "pos": [12.7, 130.17499999999998]}]}, "suppressed": false, "type": "sketch"}, "params": [{"expression": "0.625 in", "name": "d7", "unit": "in"}, {"expression": "0.5 in", "name": "d8", "unit": "in"}, {"expression": "0.5 in", "name": "d10", "unit": "in"}, {"expression": "5.4375 in", "name": "d11", "unit": "in"}]}"#).expect("sketch");
+    let boss: Value = serde_json::from_str(r#"{"feature": {"extent": {"convention": "total_distance", "direction": "symmetric", "distance": "0.3125 in"}, "id": 11, "least_face_piece_order": true, "name": "Boss", "operation": "new_body", "param_names": ["d12"], "profiles": {"type": "all"}, "sketch": 10, "suppressed": false, "type": "extrude", "body_names": ["Boss"]}}"#).expect("boss");
+    run(&mut s, "timeline.add", sketch);
+    run(&mut s, "timeline.add", boss);
+    run(&mut s, "solid.parting_draft", json!({"plane": "YZ", "angle": "1 deg"}));
+    let (_, _, _, bodies) = measure(&mut s);
+    assert_eq!(bodies, 1);
+}
