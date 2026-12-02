@@ -329,3 +329,23 @@ fn bad_parameters_are_refused() {
         assert!(e.contains(want), "{p}: {e}");
     }
 }
+
+/// (POC, `full_round_follow`) Leo's P3 pad: an obround 30 × 12 in XY, 8 thick, parted on YZ
+/// across its length. Each round end follows its drafted flats, keeping its tip: per side the
+/// half pad of solidcore's `full_round_follow` test, its volume integrated by hand there
+/// (1396.3155158935067 mm³), the two sides meeting on one outline.
+#[cfg(feature = "full_round_follow")]
+#[test]
+fn a_pads_full_round_ends_follow_their_drafted_flats() {
+    let mut s = Session::default();
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "PadSketch"}));
+    run(&mut s, "sketch.draw.dimensioned", json!({"command": "sketch.slot.overall", "params": {"p0": [-15, 0], "p1": [15, 0], "width": 12}, "dimensions": {"length": "30 mm", "width": "12 mm"}}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.extrude", json!({"distance": "8 mm", "name": "Pad", "operation": "new"}));
+    run(&mut s, "solid.parting_draft", json!({"plane": "YZ", "angle": "1 deg"}));
+    let (v, lo, hi, bodies) = measure(&mut s);
+    assert_eq!(bodies, 1);
+    assert!((v - 2.0 * 1396.315_515_893_506_7).abs() < 1e-6, "{v}");
+    // the tips kept: x stays ±15
+    assert!((hi[0] - 15.0).abs() < 1e-9 && (lo[0] + 15.0).abs() < 1e-9, "{lo:?} {hi:?}");
+}

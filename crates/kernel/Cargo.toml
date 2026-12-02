@@ -49,6 +49,8 @@ name = "occt_matrix"
 required-features = ["backend-occt"]
 
 [features]
+# Parting Draft POC (#12626): full-round ends follow drafted walls (solidcore experiment). Off by default.
+full_round_follow = ["solidcore-ops/full_round_follow", "solidcraft-smlib/full_round_follow"]
 # Solidcore's own profiler, written as JSON Lines through `write_kernel_profiles`.
 solidcore-profile = ["solidcraft-smlib/solidcore-profile"]
 # Open CASCADE (OCCT) as a second kernel beside solidcore, for measurement only

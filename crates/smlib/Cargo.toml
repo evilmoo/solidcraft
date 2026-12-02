@@ -19,6 +19,8 @@ solidcraft-profile = { workspace = true }
 solidcore = { workspace = true }
 
 [features]
+# Parting Draft POC (#12626): full-round ends follow drafted walls (solidcore experiment). Off by default.
+full_round_follow = ["solidcore/full_round_follow", "solidcore-ops/full_round_follow"]
 # Solidcore's own profiler (`Kernel::take_profile`), written as JSON Lines by
 # `write_kernel_profiles` when the app asks for a file. Off, every scope in the kernel
 # compiles to nothing. `solidcore-ops/profile` scopes each of its calls' profiles.

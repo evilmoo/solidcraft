@@ -80,6 +80,29 @@ pub fn role(surface: Option<FaceSurface>, n: Vec3, plane: &Plane, on_plane: f64)
     }
 }
 
+/// (POC, `full_round_follow`) Whether face `k` of `b` is a full-round end: a cylinder whose axis
+/// runs across the pull, off the parting plane, with two of the body's walls (planes along the
+/// pull) tangent to it, from exact surfaces.
+#[cfg(feature = "full_round_follow")]
+fn full_round_end(b: &kernel::Body, k: usize, n: Vec3, plane: &Plane, on_plane: f64) -> bool {
+    let Some(FaceSurface::Cylinder { origin, axis, radius }) = kernel::face_surface(b, k) else { return false };
+    let axis = Vec3::from(axis);
+    if axis.dot(n).abs() >= SQUARE {
+        return false;
+    }
+    let tangent = (0..b.face_count())
+        .filter(|&j| j != k && role(kernel::face_surface(b, j), n, plane, on_plane) == Role::Wall)
+        .filter(|&j| match kernel::face_surface(b, j) {
+            Some(FaceSurface::Plane { normal, point }) => {
+                let normal = Vec3::from(normal);
+                normal.dot(axis).abs() < SQUARE && ((origin - point).dot(normal).abs() - radius).abs() < 1e-7 * radius.max(1.0)
+            }
+            _ => false,
+        })
+        .count();
+    tangent >= 2
+}
+
 /// The faces of `b` with role `want`, by number.
 fn faces_with(b: &kernel::Body, n: Vec3, plane: &Plane, on_plane: f64, want: Role) -> Vec<usize> {
     (0..b.face_count()).filter(|&k| role(kernel::face_surface(b, k), n, plane, on_plane) == want).collect()
@@ -253,6 +276,10 @@ pub(crate) fn evaluate(
 
     // Refuse before changing anything.
     let refused = faces_with(&mb.body, n, &pl, on_plane, Role::Refuse);
+    // (POC, `full_round_follow`) a full-round end between two walls is left to the kernel's
+    // draft, which gives it a new cylinder tangent to the drafted walls, keeping its tip.
+    #[cfg(feature = "full_round_follow")]
+    let refused: Vec<usize> = refused.into_iter().filter(|&k| !full_round_end(&mb.body, k, n, &pl, on_plane)).collect();
     if !refused.is_empty() {
         let names = crate::naming::face_names(&mb);
         let listed: Vec<String> = refused.iter().map(|&k| names.get(k).cloned().unwrap_or_else(|| format!("face {k}"))).collect();

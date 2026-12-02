@@ -11,6 +11,8 @@ license.workspace = true
 workspace = true
 
 [features]
+# Parting Draft POC (#12626): full-round ends follow drafted walls (solidcore experiment). Off by default.
+full_round_follow = ["solidcraft-doc/full_round_follow"]
 default = ["plugins"]
 plugins = ["dep:craft-plugin-wasm"]
 # Optional authored texture/HDR bytes; the command registry and metadata remain available.

@@ -520,6 +520,25 @@ pub(crate) fn draft(
         // effort: a check that fails itself only leaves the kernel's own refusal, and never
         // refuses a draft the kernel builds.
         let through = solidcore_ops::offset::drafted_through(k, &mut w, &picked, &surfaces).ok().flatten();
+        // (Parting Draft POC, #12626) full-round ends beside the drafted walls follow them, given
+        // their new cylinders in the same move (solidcore's `full_round_followers`)
+        #[cfg(feature = "full_round_follow")]
+        let (picked, surfaces) = {
+            let (mut picked, mut surfaces) = (picked, surfaces);
+            let Ok(the_draft) = Draft::new(p3(neutral_origin), normal, along, angle) else {
+                return Ok(Err(Error::Argument));
+            };
+            match answer(solidcore::offset::draft::full_round_followers(k, &w, &picked, &surfaces, &the_draft))? {
+                Some(more) => {
+                    for (f, s) in more {
+                        picked.push(f);
+                        surfaces.push(s);
+                    }
+                }
+                None => return Ok(Err(Error::Unsupported)),
+            }
+            (picked, surfaces)
+        };
         mark_moved(&mut w, &picked)?;
         // The tangent blends on the drafted faces follow them (#22803): taken off, the faces
         // drafted, put back at their sizes (solidcore's face move whose blends follow, which

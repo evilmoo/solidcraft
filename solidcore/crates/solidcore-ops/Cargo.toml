@@ -54,6 +54,9 @@ solidcore-convert = { path = "../solidcore-convert" }
 serde = { version = "1", features = ["derive"] }
 
 [features]
+# SolidCraft #12626 experiment: full-round ends follow drafted walls (tangent plane and
+# cylinder edges slide onto their new touching line). Off by default.
+full_round_follow = ["solidcore/full_round_follow"]
 # Each ops call's kernel profile (`session::profiled`): the kernel's profiler (solidcore's
 # `profile` feature), scoped per call. Off by default: without it ops has no profiling code.
 profile = ["solidcore/profile"]

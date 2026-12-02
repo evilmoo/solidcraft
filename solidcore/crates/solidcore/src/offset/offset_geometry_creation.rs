@@ -6596,6 +6596,35 @@ impl OffsetGeometryCreation {
         // Set pLiftedCurve = pUVCurveExtended projected through pExtSurf
         let edge_tol = brep.edge_tolerance(edge)?;
         let ext_surface = surface_of(brep, ext_surf_h)?.clone_for_evaluation()?;
+        // (SolidCraft #12626 experiment, `full_round_follow`) a full round given a new cylinder
+        // together with its drafted walls: the new plane and cylinder touch along a line the
+        // old edge's UV curve no longer lifts onto (the touching line moves along both). Where
+        // the two new surfaces are a plane and a cylinder tangent to it, the UV curve slides
+        // onto that line first, so the lift lands on it and the drop onto the other surface
+        // meets it.
+        #[cfg(feature = "full_round_follow")]
+        if executive.is_local_operation() {
+            // the two faces' own new surfaces: their extensions are not read as analytic
+            if let (Some(one), Some(two)) = (offset_edgeuse, other_offset_edgeuse) {
+                let surface_on = |eu| -> Result<&Surface> {
+                    let face = brep.edgeuse_face(eu)?.ok_or(dangling("edge use without face"))?;
+                    let h = brep.face_surface(face)?.ok_or(dangling("face without surface"))?;
+                    surface_of(brep, h)
+                };
+                let (a, b) = (surface_on(one)?, surface_on(two)?);
+                if let Some((foot, along)) = plane_cylinder_tangent_line(a, b) {
+                    shift_onto_line::<O>(
+                        k,
+                        &ext_surface,
+                        &ext_domain,
+                        &mut uv_curve_extended,
+                        &ext_ivl,
+                        foot,
+                        along,
+                    )?;
+                }
+            }
+        }
         let lifted = ext_surface
             .lift_curve(
                 k,
@@ -10791,4 +10820,77 @@ mod tests {
         assert_eq!(e.upstream_status(), Some(SM_ERR));
         assert_eq!(e.kind(), crate::error::ErrorKind::InvalidInput);
     }
+}
+
+/// (SolidCraft #12626 experiment) The line along which plane and cylinder surfaces `a` and `b`
+/// (either way round) touch: a point on it (the foot of the cylinder's axis origin on the plane)
+/// and its direction (the axis). `None` unless one is a plane and the other a cylinder whose axis
+/// is parallel to the plane at the cylinder's radius from it.
+#[cfg(feature = "full_round_follow")]
+fn plane_cylinder_tangent_line(a: &Surface, b: &Surface) -> Option<(Point3, Vec3)> {
+    let (plane, cylinder) = match (AnalyticSupport::of(a)?, AnalyticSupport::of(b)?) {
+        (p @ AnalyticSupport::Plane { .. }, c @ AnalyticSupport::Cylinder { .. })
+        | (c @ AnalyticSupport::Cylinder { .. }, p @ AnalyticSupport::Plane { .. }) => (p, c),
+        _ => return None,
+    };
+    let (
+        AnalyticSupport::Plane { placement: pp, .. },
+        AnalyticSupport::Cylinder { placement: cp, radius },
+    ) = (plane, cylinder)
+    else {
+        return None;
+    };
+    let unit = |v: Vec3| {
+        let l = v.length();
+        (l > 0.0).then(|| v * (1.0 / l))
+    };
+    let n = unit(pp.x_axis().cross(pp.y_axis()))?;
+    let along = unit(cp.x_axis().cross(cp.y_axis()))?;
+    if n.dot(along).abs() > 1e-9 {
+        return None;
+    }
+    let origin = cp.origin();
+    let height = (origin - pp.origin()).dot(n);
+    if (height.abs() - radius).abs() > 1e-7 * radius.max(1.0) {
+        return None;
+    }
+    Some((origin - n * height, along))
+}
+
+/// (SolidCraft #12626 experiment) Slides UV curve `uv` on `surface` (a plane or a cylinder,
+/// where a line along the axis is a straight UV line) so the point lifted from its middle lands
+/// on the line through `foot` along `along`.
+#[cfg(feature = "full_round_follow")]
+#[allow(clippy::too_many_arguments)]
+fn shift_onto_line<O: SolutionObject>(
+    k: &Kernel,
+    surface: &Surface,
+    domain: &Extent2d,
+    uv: &mut BSplineCurve,
+    ivl: &Extent1d,
+    foot: Point3,
+    along: Vec3,
+) -> Result<()> {
+    let mid = Curve::from(uv.clone()).evaluate_point(k, ivl.evaluate(0.5))?;
+    let uv_mid = Point2::new(mid.x, mid.y);
+    let lifted = surface.evaluate_point(k, uv_mid)?;
+    let target = foot + along * (lifted - foot).dot(along);
+    if (target - lifted).length() < 1e-12 {
+        return Ok(());
+    }
+    let sols: SolutionArray<O> = surface.global_point_solve(
+        k,
+        None,
+        domain,
+        SolverOperation::Minimize,
+        target,
+        1e-12,
+        None,
+        SolutionRequested::Single,
+    )?;
+    let sol = sols.get(0).ok_or(dangling("touching line off the surface"))?;
+    let uv_target = Point2::new(sol.start.param(0)?, sol.start.param(1)?);
+    let mut shift = Axis2Placement::IDENTITY;
+    shift.translate(Vec3::new(uv_target.x - uv_mid.x, uv_target.y - uv_mid.y, 0.0));
+    uv.transform(&shift, None)
 }

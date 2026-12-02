@@ -10,6 +10,10 @@ license.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Parting Draft POC (#12626): full-round ends are left to the kernel to follow, not refused.
+full_round_follow = ["solidcraft-kernel/full_round_follow"]
+
 [dependencies]
 solidcraft-viewport = { workspace = true }
 solidcore-record = { workspace = true }

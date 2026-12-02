@@ -46,6 +46,9 @@ name = "panic_fuzz"
 path = "tests/panic_fuzz.rs"
 
 [features]
+# SolidCraft #12626 experiment: full-round ends follow drafted walls (tangent plane and
+# cylinder edges slide onto their new touching line). Off by default.
+full_round_follow = []
 # The profiler (`solidcore::profile`): scopes and counters recorded in `Kernel::profiler`,
 # written as JSON Lines. Off, every scope compiles to nothing. Results never depend on it.
 profile = []
