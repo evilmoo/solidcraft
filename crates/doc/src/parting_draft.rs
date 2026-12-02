@@ -229,7 +229,20 @@ fn refusal_message(doc: &Document, mb: &ModelBody, refused: &[(usize, Why)], ang
 
 /// The faces of `b` with role `want`, by number.
 fn faces_with(b: &kernel::Body, n: Vec3, plane: &Plane, on_plane: f64, want: Role) -> Vec<usize> {
-    (0..b.face_count()).filter(|&k| role(kernel::face_surface(b, k), n, plane, on_plane) == want).collect()
+    (0..b.face_count()).filter(|&k| face_role(b, k, n, plane, on_plane) == want).collect()
+}
+
+/// Face `k`'s role: [`role`] by its analytic surface, and (POC, `full_round_follow`) a spline face
+/// the kernel's draft takes as a wall swept straight along the pull (an extruded spline side) is
+/// a wall too.
+fn face_role(b: &kernel::Body, k: usize, n: Vec3, plane: &Plane, on_plane: f64) -> Role {
+    let surface = kernel::face_surface(b, k);
+    let r = role(surface, n, plane, on_plane);
+    #[cfg(feature = "full_round_follow")]
+    if r == Role::Refuse && surface.is_none() && b.face_drafts_as_swept_wall(k, n, 1f64.to_radians()) {
+        return Role::Wall;
+    }
+    r
 }
 
 /// The lowest and highest height of `b` above `plane`, from its exact bounds' corners.

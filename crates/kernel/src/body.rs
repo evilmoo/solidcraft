@@ -2970,6 +2970,16 @@ impl Body {
         }
     }
 
+    /// (Parting Draft POC, #12626) Whether the kernel's draft takes face `face_index` as a wall
+    /// swept straight along `pull` (an extruded spline side included). False for a mesh body, an
+    /// index out of range, or any failure to tell.
+    #[cfg(feature = "full_round_follow")]
+    pub fn face_drafts_as_swept_wall(&self, face_index: usize, pull: Vec3, angle: f64) -> bool {
+        let Some(form) = self.ops_body() else { return false };
+        let (body, order) = &*form;
+        face_index < self.record.faces.len() && body.face_drafts_as_swept_wall(order, face_index, [pull.x, pull.y, pull.z], angle).unwrap_or(false)
+    }
+
     /// The body's exact form for `what`, which a mesh body and a record the kernel refuses have
     /// none of.
     fn exact_form(&self, what: &str) -> Result<OpsForm> {

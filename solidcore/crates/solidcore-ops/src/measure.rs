@@ -2338,6 +2338,35 @@ impl Body {
         })?
     }
 
+    /// (SolidCraft #12626 POC) Whether solidcore's draft takes record face `face` as a wall swept
+    /// straight along `pull` (the side of an extruded outline, a spline one included): its
+    /// `draft_surface` for a draft along `pull` gives a surface rather than a refusal. Read-only.
+    ///
+    /// # Errors
+    /// [`Error::Argument`] for an index past the faces; the errors of the session.
+    #[cfg(feature = "full_round_follow")]
+    pub fn face_drafts_as_swept_wall(&self, order: &Order, face: usize, pull: [f64; 3], angle: f64) -> Result<bool> {
+        let f = order::face(order, face)?;
+        let p = point(pull)?;
+        read_body("face_drafts_as_swept_wall", self, |k, b| {
+            let len = p.length();
+            if !(len > 0.0 && len.is_finite()) {
+                return Ok(false);
+            }
+            let p = p * (1.0 / len);
+            // only whether the face is swept along the pull: a neutral plane just below the
+            // face and an angle too small to fold any wall
+            let _ = angle;
+            let bx = solidcore::query::api_queries::face_bounding_box(k, b, f, true)?;
+            let (lo, hi) = (bx.min(), bx.max());
+            let below = lo - p * (1.0 + (hi - lo).length());
+            let Ok(d) = solidcore::offset::draft::Draft::new(below, p, p, 1e-4) else {
+                return Ok(false);
+            };
+            Ok(solidcore::offset::draft::draft_surface(k, b, f, &d)?.is_ok())
+        })
+    }
+
     /// What record face `face` gives towards the direction a set of faces runs straight along
     /// ([`straight_direction`]), with its band for the zone tolerance `zone`: its plane's normal,
     /// its cylinder's axis, or neither ([`solidcore::prism::measure::face_run`]). A unit `d`

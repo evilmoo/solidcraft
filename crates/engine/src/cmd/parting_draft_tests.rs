@@ -404,3 +404,25 @@ fn a_boss_whose_sketch_arcs_carry_solver_noise_drafts() {
     let (_, _, _, bodies) = measure(&mut s);
     assert_eq!(bodies, 1);
 }
+
+/// (POC, `full_round_follow`) A wall extruded from a spline outline: a closed fit-point spline
+/// in XY, extruded 20 symmetric along Z, parted on XY. Its side is swept straight along the
+/// pull, so it is a wall the kernel drafts like a flat one; with Enlarge the outline at the
+/// parting line grows by 10 × tan 1°.
+#[cfg(feature = "full_round_follow")]
+#[test]
+fn a_wall_extruded_from_a_spline_outline_is_drafted() {
+    let mut s = Session::default();
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "S"}));
+    run(&mut s, "sketch.spline.fit_point", json!({"points": [[20, 0], [8, 9], [-12, 7], [-20, 0], [-10, -8], [10, -9]], "periodic": true}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.extrude", json!({"distance": "20 mm", "direction": "symmetric", "operation": "new"}));
+    let (before, lo0, hi0, _) = measure(&mut s);
+    run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 1}));
+    let (after, lo, hi, bodies) = measure(&mut s);
+    assert_eq!(bodies, 1);
+    assert!(after > before, "Enlarge adds material: {before} → {after}");
+    let grow = 10.0 * t(1.0);
+    // the outline's extreme points sit at the parting line, where the wall grows the most
+    assert!((hi[0] - hi0[0] - grow).abs() < 0.02 && (lo0[0] - lo[0] - grow).abs() < 0.02, "{lo0:?} {hi0:?} → {lo:?} {hi:?}");
+}
