@@ -192,7 +192,7 @@ fn a_round_across_the_pull_is_refused_by_name_and_nothing_changes() {
     let (before, ..) = measure(&mut s);
     let features = s.doc.features.len();
     let e = s.execute("solid.parting_draft", &json!({"plane": "XY", "angle": 3})).expect_err("refused").to_string();
-    assert!(e.contains("can't draft this face yet") && e.contains("after the draft") && e.contains("blend"), "{e}");
+    assert!(e.contains("can't draft one face at 3°") && e.contains("from Fillet") && e.contains("after the draft") && e.contains("blend"), "{e}");
     assert_eq!(s.doc.features.len(), features, "nothing was added");
     assert_eq!(measure(&mut s).0, before);
 }
@@ -348,4 +348,42 @@ fn a_pads_full_round_ends_follow_their_drafted_flats() {
     assert!((v - 2.0 * 1396.315_515_893_506_7).abs() < 1e-6, "{v}");
     // the tips kept: x stays ±15
     assert!((hi[0] - 15.0).abs() < 1e-9 && (lo[0] + 15.0).abs() < 1e-9, "{lo:?} {hi:?}");
+}
+
+/// A side already tapered 5° (by Draft), on a flat-back block parted on its bottom: it leans
+/// away from the parting plane by more than 1° everywhere, so Parting Draft leaves it as it is
+/// and drafts the other three sides.
+#[test]
+fn a_face_that_already_has_the_draft_is_left_alone() {
+    let mut s = block(0.0, 20.0);
+    run(&mut s, "solid.draft", json!({"faces": [[20, 0, 10]], "angle": 5, "neutral": "XY"}));
+    let tapered = |s: &mut Session| faces(s, "Part").into_iter().filter(|f| f.1.is_some_and(|z| (z - t(5.0).atan().sin()).abs() < 1e-6)).count();
+    assert_eq!(tapered(&mut s), 1, "one side leans 5°");
+    run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 1}));
+    assert_eq!(tapered(&mut s), 1, "it keeps its 5°");
+    let leaning_1 = faces(&mut s, "Part").into_iter().filter(|f| f.1.is_some_and(|z| (z - t(1.0).atan().sin()).abs() < 1e-6)).count();
+    assert_eq!(leaning_1, 3, "the other three sides are drafted 1°");
+}
+
+/// The same tapered side across the parting plane: below the plane it leans back toward it,
+/// an undercut, refused with what to do; nothing changes.
+#[test]
+fn a_face_leaning_back_toward_the_parting_plane_is_refused_as_an_undercut() {
+    let mut s = block(-15.0, 15.0);
+    run(&mut s, "solid.draft", json!({"faces": [[20, 0, 10]], "angle": 5, "neutral": "XY"}));
+    let features = s.doc.features.len();
+    let e = s.execute("solid.parting_draft", &json!({"plane": "XY", "angle": 1})).expect_err("refused").to_string();
+    assert!(e.contains("undercut") && e.contains("move the parting plane"), "{e}");
+    assert_eq!(s.doc.features.len(), features, "nothing was added");
+}
+
+/// A cone cut through its axis by the parting plane has natural draft, like a cylinder: a
+/// tapered tube lying along X, parted on XY, keeps its cone and drafts the end faces.
+#[test]
+fn a_cone_cut_through_its_axis_is_left_alone() {
+    let mut s = Session::default();
+    run(&mut s, "solid.cone", json!({"radius": 10, "top_radius": 6, "height": 40, "axis": "X", "base": [-20, 0, 0], "body_name": "Tube"}));
+    run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 1}));
+    let (_, _, _, bodies) = measure(&mut s);
+    assert_eq!(bodies, 1);
 }

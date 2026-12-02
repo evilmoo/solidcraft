@@ -24,18 +24,21 @@ pub static COMMANDS: &[CommandSpec] =
         .contract(&CONTRACT)
         .output(output_schema_for::<FeatureResult>)
         .params(concat!(
-            "plane: XY|XZ|YZ|plane name|{origin, normal} (the parting plane; each side is drafted away from it; a plane that misses ",
+            "plane: XY|XZ|YZ|plane name|{origin?, normal} (the parting plane; each side is drafted away from it; a plane that misses ",
             "the body is refused, one on a face of it (a flat-back pattern) drafts the whole body away from it); ",
             "angle: expr; ",
-            "method?: enlarge|shrink (enlarge, the default: both sides grow to one outline at the parting line and the taller ",
-            "side's far end keeps its size, adding material; the shorter side's far end comes out oversize by (the taller side's ",
-            "height − the shorter side's height) × tan(angle); shrink: the walls keep their size at the parting line and get smaller ",
-            "toward the far ends, removing material); ",
+            "method?: enlarge|shrink (enlarge, the default, shown as \"Enlarge at parting line\": the outline at the parting line ",
+            "grows by H × tan(angle), H the taller side's height, so every wall keeps its size at the taller side's far end and a ",
+            "shorter feature's far end comes out oversize by (H − its height) × tan(angle); adds material. shrink, \"Shrink at far ",
+            "ends\": the walls keep their size at the parting line and get smaller toward the far ends; removes material. Faces ",
+            "left alone keep their drawn size); ",
             "split?: bool (keep the two sides as separate bodies; default false); ",
             "body_names?: [name on the normal's side, name on the other side] (with split; default `<body> (pos)`, `<body> (neg)`); ",
             "body? (default: the only body). ",
-            "Walls are planes along the plane's normal and cylinders and cones around it; planes across it and rounds whose axis ",
-            "lies in the plane are left alone; any other face is refused by name (round edges across the pull after the draft). ",
+            "Walls are planes along the plane's normal and cylinders and cones around it; planes across it, rounds cut through ",
+            "their axis by the plane (natural draft), and faces that already lean away by the angle are left alone; faces that ",
+            "lean back toward the plane (undercuts) or have less than the angle are refused, grouped by the feature that made them ",
+            "(round edges across the pull after the draft). ",
             "Pieces of walls the plane cuts are named `<face>#[F<n>:split:pos]` and `…:split:neg`; with split, each side's ",
             "parting face is `F<n>:parting`."
         ))];
