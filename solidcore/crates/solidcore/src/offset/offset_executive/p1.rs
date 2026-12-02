@@ -856,7 +856,21 @@ impl OffsetExecutive {
                 &kept,
                 self.tangency_tol_radians,
                 &mut self.edge_bounds,
-            )?;
+            );
+            // (SolidCraft #12626 POC, `poc_reach_fallback`) where the reach has no certified
+            // bound, upstream's own margin instead: five half-radii of the sphere bounding the
+            // box (the local operation's offset distance is half that radius). Not proved;
+            // the body built is still checked against its input's check.
+            #[cfg(feature = "poc_reach_fallback")]
+            let found = match found {
+                Err(e) if matches!(e.offset_failure(), Some(OffsetFailure::ReachUncertified { .. })) => {
+                    let margin = 5.0 * self.offset_distance.abs();
+                    poc_debug::note(&format!("fallback face {face:?}: margin {margin}"));
+                    Ok(Some(super::reach::LocalReach { reach: margin, shift: 0.0, apart: Vec::new(), crossing: Vec::new() }))
+                }
+                other => other,
+            };
+            let found = found?;
             for &e in found.iter().flat_map(|r| &r.crossing) {
                 self.crossing_edgeuses
                     .extend(edge::edgeuses(original, e, None, None)?);
@@ -1060,6 +1074,8 @@ impl OffsetExecutive {
                     };
                     super::reach::extended_by_margin(kernel, base, margin)?
                 };
+                #[cfg(feature = "poc_reach_fallback")]
+                poc_debug::extension(kernel, base_key, margin, &extension);
                 Ok(entry.insert(extension))
             }
         }
@@ -7173,5 +7189,58 @@ mod tests {
             (b.faces().len(), b.edges().len(), b.vertices().len()),
             (6, 12, 8)
         );
+    }
+}
+
+/// (SolidCraft #12626 POC) With `SOLIDCRAFT_PD_DEBUG_DIR` set, notes and the extended surfaces
+/// of local operations, written there: `notes.txt`, and each extended surface as an OBJ mesh
+/// over its whole extended parameter range (`ext-<n>-<key>-m<margin>.obj`). Best effort: a
+/// write that fails is skipped. For pictures only, never for a model decision.
+#[cfg(feature = "poc_reach_fallback")]
+pub(crate) mod poc_debug {
+    use crate::kernel::Kernel;
+    use crate::math::Point2;
+    use crate::surface::surface::Surface;
+    use std::io::Write;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+
+    fn dir() -> Option<std::path::PathBuf> {
+        std::env::var_os("SOLIDCRAFT_PD_DEBUG_DIR").map(std::path::PathBuf::from)
+    }
+
+    pub(crate) fn note(line: &str) {
+        let Some(d) = dir() else { return };
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(d.join("notes.txt")) {
+            let _ = writeln!(f, "{line}");
+        }
+    }
+
+    pub(crate) fn extension(k: &Kernel, key: u64, margin: f64, s: &Surface) {
+        let Some(d) = dir() else { return };
+        let Ok(domain) = s.natural_uv_domain_with_nurb(k) else { return };
+        let (lo, hi) = (domain.min(), domain.max());
+        if !(lo.x.is_finite() && lo.y.is_finite() && hi.x.is_finite() && hi.y.is_finite()) {
+            return;
+        }
+        let n = 40usize;
+        let mut obj = String::new();
+        for i in 0..=n {
+            for j in 0..=n {
+                let uv = Point2::new(lo.x + (hi.x - lo.x) * i as f64 / n as f64, lo.y + (hi.y - lo.y) * j as f64 / n as f64);
+                let Ok(p) = s.evaluate_point(k, uv) else { return };
+                obj.push_str(&format!("v {} {} {}\n", p.x, p.y, p.z));
+            }
+        }
+        let at = |i: usize, j: usize| i * (n + 1) + j + 1;
+        for i in 0..n {
+            for j in 0..n {
+                obj.push_str(&format!("f {} {} {} {}\n", at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)));
+            }
+        }
+        let c = COUNT.fetch_add(1, Ordering::Relaxed);
+        let _ = std::fs::write(d.join(format!("ext-{c:03}-{key}-m{margin:.2}.obj")), obj);
+        note(&format!("extension {c:03}: key {key}, margin {margin}"));
     }
 }

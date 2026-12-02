@@ -355,8 +355,12 @@ fn half(input: &Traced, plane: &Plane, positive: bool) -> Result<Option<Traced>>
 /// is an angle too steep for the body: a wall narrows to nothing before its far end. The kernel's
 /// own words name its internal checks, which tell the user nothing.
 fn refusal(e: kernel::KernelError, method: PartingMethod, which: &str) -> DocError {
+    // Only the symptom of a wall narrowed to nothing: the result fails a check its input passed.
+    // Any other refusal is the kernel's own, passed on as it is.
+    let why = e.to_string();
+    let narrowed = why.contains("fails its check") || why.contains("closes to nothing");
     match (method, &e) {
-        (PartingMethod::Shrink, kernel::KernelError::Failed(_) | kernel::KernelError::Invalid(_) | kernel::KernelError::TooLarge(_)) => {
+        (PartingMethod::Shrink, kernel::KernelError::Failed(_) | kernel::KernelError::Invalid(_) | kernel::KernelError::TooLarge(_)) if narrowed => {
             DocError::Invalid(format!(
                 "can't draft {which} at this angle with Shrink: most likely a wall narrows to nothing before its far end. Use a smaller angle, or Enlarge"
             ))
@@ -513,6 +517,13 @@ pub(crate) fn evaluate(
     }
     if let Some(slot) = st.bodies.get_mut(i) {
         *slot = mb.remade(joined);
+    }
+    // (POC pictures) with SOLIDCRAFT_PD_DEBUG_DIR set, the hidden steps stay as extra bodies.
+    #[cfg(feature = "full_round_follow")]
+    if std::env::var_os("SOLIDCRAFT_PD_DEBUG_DIR").is_some() {
+        for (name, step) in [("PD 1 pos cut", &pos.cut), ("PD 1 neg cut", &neg.cut), ("PD 2 pos drafted", &pos.drafted), ("PD 2 neg drafted", &neg.drafted)] {
+            st.bodies.push(ModelBody::traced_new(name.to_string(), step.clone(), f.id));
+        }
     }
     Ok(())
 }
