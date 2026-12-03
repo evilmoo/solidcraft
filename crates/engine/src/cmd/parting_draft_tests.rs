@@ -640,7 +640,8 @@ fn a_hole_from_the_feature_that_made_the_body_gets_advice_it_can_follow() {
     let mut s = Session::default();
     run(&mut s, "sketch.create", json!({"plane": "XZ", "name": "Outline"}));
     run(&mut s, "sketch.rectangle.center", json!({"center": [0, 0], "corner": [20, 10]}));
-    run(&mut s, "sketch.circle.center", json!({"center": [0, 0], "radius": 3}));
+    // off the parting plane (an axis in it would have natural draft)
+    run(&mut s, "sketch.circle.center", json!({"center": [0, 5], "radius": 3}));
     run(&mut s, "sketch.finish", json!({}));
     run(&mut s, "solid.extrude", json!({"distance": 30, "direction": "symmetric", "name": "Plate", "operation": "new"}));
     let e = s.execute("solid.parting_draft", &json!({"plane": "XY", "angle": 1})).expect_err("refused").to_string();
