@@ -789,3 +789,18 @@ fn a_sketch_taper_gets_no_suppress_a_draft_advice() {
     let e = s.execute("solid.parting_draft", &json!({"plane": "XY", "angle": 1})).expect_err("refused").to_string();
     assert!(e.contains("already lean") && !e.contains("suppress that draft"), "{e}");
 }
+
+/// Split names that clash with a body already there are changed to stay unique, and the reply
+/// says so; a third name is refused; names without split are noted (Leo's E-5, E-6).
+#[test]
+fn split_names_that_cannot_be_used_are_reported() {
+    let mut s = block(-5.0, 5.0);
+    run(&mut s, "solid.box", json!({"length": 5, "width": 5, "height": 5, "corner": [100, 0, 0], "body_name": "Q"}));
+    let r = run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 1, "split": true, "body": "Part", "body_names": ["Q", "R"]}));
+    assert!(r["warning"].as_str().is_some_and(|w| w.contains("already named `Q`")), "{r}");
+    let mut s = block(-5.0, 5.0);
+    let e = s.execute("solid.parting_draft", &json!({"plane": "XY", "angle": 1, "split": true, "body_names": ["A", "B", "C"]})).expect_err("refused").to_string();
+    assert!(e.contains("at most two names"), "{e}");
+    let r = run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 1, "body_names": ["A", "B"]}));
+    assert!(r["warning"].as_str().is_some_and(|w| w.contains("is for split")), "{r}");
+}

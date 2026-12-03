@@ -59,6 +59,15 @@ fn parting_draft(s: &mut Session, p: &Value) -> Result<Value> {
         Some(other) => return Err(bad(cmd, format!("unknown method `{other}` (enlarge or shrink)"))),
     };
     let split = bool_(p, "split").unwrap_or(false);
+    // The names asked for the two sides, normal's side first (`body_names`).
+    let asked: Vec<String> = p
+        .get("body_names")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+        .unwrap_or_default();
+    if asked.len() > 2 {
+        return Err(bad(cmd, "`body_names` takes at most two names: the side the plane's normal points to, then the other"));
+    }
     let plane = super::features::plane_param_named(s, p.get("plane"), cmd, "plane")?;
     // The plane's normal as it is now names the two sides from here on.
     let (vals, _) = s.doc.param_values();
@@ -75,8 +84,26 @@ fn parting_draft(s: &mut Session, p: &Value) -> Result<Value> {
     // Split on a plane that only touches the body has nothing on the other side: say so.
     let one_side = split && p.get("plane").is_some_and(|pl| s.parting_draft_flat_back(pl, str_(p, "body")));
     let mut out = super::features::add_feature(s, p, FeatureKind::PartingDraft { plane, angle, method, split, normal: Dir(normal), body })?;
-    if one_side && out.get("warning").is_none_or(Value::is_null) {
-        out["warning"] = Value::String("split made one body: the parting plane lies on a face of it, so there is nothing on the other side".into());
+    let mut notes: Vec<String> = Vec::new();
+    if one_side {
+        notes.push("split made one body: the parting plane lies on a face of it, so there is nothing on the other side".into());
+    }
+    if !split && !asked.is_empty() {
+        notes.push("`body_names` is for split: without it the body keeps its name".into());
+    }
+    if split && !one_side {
+        // A name another body already has is changed to stay unique: say so, since a later
+        // feature naming it would find the other body.
+        let made: Vec<String> =
+            out.get("created_bodies").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
+        for (want, got) in asked.iter().zip(&made) {
+            if !want.trim().is_empty() && want != got {
+                notes.push(format!("a body is already named `{want}`, so that side is named `{got}`"));
+            }
+        }
+    }
+    if !notes.is_empty() && out.get("warning").is_none_or(Value::is_null) {
+        out["warning"] = Value::String(notes.join("; "));
     }
     // What the feature did with each face.
     let faces = out
