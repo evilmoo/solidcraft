@@ -1,0 +1,31 @@
+[package]
+name = "solidcore-offset"
+description = "solidcore's offset layer: offsetting, shelling, thickening and the local operation"
+edition.workspace = true
+license.workspace = true
+# The kernel's crates are released together under one version.
+version = "1.0.1"
+rust-version.workspace = true
+
+[features]
+profile = ["solidcore-kernel/profile", "solidcore-sweep/profile", "solidcore-blend/profile"]
+# SolidCraft #12626 experiment: rounds that follow drafted walls (full-round ends, corner
+# rounds, a boss's top round), with the exact tangent line where a plane and a round slide
+# apart. Off by default.
+full_round_follow = ["poc_reach_fallback"]
+# SolidCraft #12626 POC: where an extension reach has no certified bound, upstream's margin
+# (five half-radii of the bounding sphere) instead of a refusal; SOLIDCRAFT_PD_DEBUG_DIR dumps
+# the extended surfaces. Off by default.
+poc_reach_fallback = []
+
+[dependencies]
+solidcore-kernel = { version = "1.0.1", path = "../solidcore-kernel" }
+solidcore-sweep = { version = "1.0.1", path = "../solidcore-sweep" }
+solidcore-blend = { version = "1.0.1", path = "../solidcore-blend" }
+
+[dev-dependencies]
+solidcore-kernel = { version = "1.0.1", path = "../solidcore-kernel", features = ["test-support"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[lints]
+workspace = true

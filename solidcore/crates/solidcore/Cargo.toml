@@ -46,26 +46,24 @@ name = "panic_fuzz"
 path = "tests/panic_fuzz.rs"
 
 [features]
-# SolidCraft #12626 experiment: full-round ends follow drafted walls (tangent plane and
-# cylinder edges slide onto their new touching line). Off by default.
-full_round_follow = ["poc_reach_fallback", "poc_lenient_cone"]
-# SolidCraft #12626 POC: a cylinder or cone drafted from a form a few 1e-11 off its circle (solver
-# noise in a sketch arc) is accepted within 1e-8 mm instead of to rounding. Off by default.
-poc_lenient_cone = []
+# SolidCraft #12626 experiment: full-round ends follow drafted walls (in solidcore-offset).
+# Off by default.
+full_round_follow = ["solidcore-offset/full_round_follow"]
 # SolidCraft #12626 POC: where an extension reach has no certified bound, upstream's margin
-# (five half-radii of the bounding sphere) instead of a refusal; SOLIDCRAFT_PD_DEBUG_DIR dumps
-# the extended surfaces. Off by default.
-poc_reach_fallback = []
+# instead of a refusal (in solidcore-offset). Off by default.
+poc_reach_fallback = ["solidcore-offset/poc_reach_fallback"]
 # The profiler (`solidcore::profile`): scopes and counters recorded in `Kernel::profiler`,
 # written as JSON Lines. Off, every scope compiles to nothing. Results never depend on it.
-profile = []
+profile = ["solidcore-kernel/profile", "solidcore-sweep/profile", "solidcore-offset/profile", "solidcore-blend/profile"]
 
 [dependencies]
-serde = { version = "1", features = ["derive"] }
-spade = { version = "2.15", default-features = false, features = ["std"] }
-thiserror.workspace = true
+solidcore-kernel = { version = "1.0.1", path = "../solidcore-kernel" }
+solidcore-sweep = { version = "1.0.1", path = "../solidcore-sweep" }
+solidcore-blend = { version = "1.0.1", path = "../solidcore-blend" }
+solidcore-offset = { version = "1.0.1", path = "../solidcore-offset" }
 
 [dev-dependencies]
+serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 
 [lints]
