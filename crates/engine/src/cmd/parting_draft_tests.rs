@@ -544,3 +544,44 @@ fn a_hole_across_the_pull_is_refused_as_a_hole() {
     let e = s.execute("solid.parting_draft", &json!({"plane": "XY", "angle": 1})).expect_err("refused").to_string();
     assert!(e.contains("is a hole or inside round across the pull") && e.contains("drilled") && !e.contains("rounds go after"), "{e}");
 }
+
+/// The names in list `key` of a Parting Draft reply's `faces`.
+fn listed(reply: &Value, key: &str) -> Vec<String> {
+    reply["faces"][key].as_array().unwrap_or_else(|| panic!("faces.{key} in {reply}")).iter().map(|v| v.as_str().unwrap().to_string()).collect()
+}
+
+/// The reply lists what was done with each face of the body before it: a block parted through
+/// its middle has its four sides drafted (each named once, though the plane cut it in two) and
+/// its top and bottom left alone.
+#[test]
+fn the_reply_lists_each_face_by_what_was_done_with_it() {
+    let mut s = block(-15.0, 15.0);
+    let before: Vec<String> = faces(&mut s, "Part").into_iter().map(|f| f.0).collect();
+    let r = run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 1}));
+    let (drafted, alone) = (listed(&r, "drafted"), listed(&r, "left_alone"));
+    assert_eq!(drafted.len(), 4, "{r}");
+    assert_eq!(alone.len(), 2, "{r}");
+    assert!(listed(&r, "followed").is_empty() && listed(&r, "kept_taper").is_empty() && listed(&r, "natural_draft").is_empty(), "{r}");
+    let mut all: Vec<String> = drafted.into_iter().chain(alone).collect();
+    all.sort();
+    let mut before = before;
+    before.sort();
+    assert_eq!(all, before, "every face of the body before, once");
+}
+
+/// Rounds cut through their axis by the parting plane are listed as natural draft, and a wall
+/// cone that already has the angle as keeping its taper.
+#[test]
+fn the_reply_lists_natural_draft_and_kept_tapers() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 18, "width": 8, "height": 12, "center": [0, 0, 0], "body_name": "Part"}));
+    for x in [9, -9] {
+        run(&mut s, "solid.cylinder", json!({"radius": 6, "height": 8, "base": [x, -4, 0], "axis": "Y", "operation": "join", "targets": ["Part"]}));
+    }
+    let r = run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 3, "method": "shrink"}));
+    assert_eq!(listed(&r, "drafted").len(), 2, "the two long sides: {r}");
+    assert!(!listed(&r, "natural_draft").is_empty() && listed(&r, "natural_draft").iter().all(|n| n.starts_with("F2") || n.starts_with("F3")), "{r}");
+    let mut s = drafted_block_with_a_new_hole();
+    let r = run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 1}));
+    assert!(!listed(&r, "kept_taper").is_empty(), "the cones drafted before keep their taper: {r}");
+}

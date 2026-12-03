@@ -9,8 +9,7 @@ use solidcraft_geom::prelude::*;
 
 use super::CommandSpec;
 use crate::params::{bad, bool_, req_expr, str_};
-use crate::schema::features::FeatureResult;
-use crate::schema::parting_draft::PartingDraftParams;
+use crate::schema::parting_draft::{PartingDraftFaces, PartingDraftParams, PartingDraftResult};
 use crate::schema::{TypedContract, output_schema_for};
 use crate::{Result, Session};
 
@@ -22,7 +21,7 @@ pub static COMMANDS: &[CommandSpec] =
         .at("SOLID", "MODIFY")
         .icon("draft")
         .contract(&CONTRACT)
-        .output(output_schema_for::<FeatureResult>)
+        .output(output_schema_for::<PartingDraftResult>)
         .params(concat!(
             "plane: XY|XZ|YZ|plane name|{origin?, normal} (the parting plane; each side is drafted away from it; a plane that misses ",
             "the body is refused, one on a face of it (a flat-back pattern) drafts the whole body away from it); ",
@@ -40,7 +39,9 @@ pub static COMMANDS: &[CommandSpec] =
             "lean back toward the plane (undercuts) or have less than the angle are refused, grouped by the feature that made them ",
             "(round edges across the pull after the draft). ",
             "Pieces of walls the plane cuts are named `<face>#[F<n>:split:pos]` and `…:split:neg`; with split, each side's ",
-            "parting face is `F<n>:parting`."
+            "parting face is `F<n>:parting`. ",
+            "Replies with `faces`: the faces of the body before it by name, as `drafted`, `followed`, `kept_taper`, ",
+            "`natural_draft` and `left_alone`."
         ))];
 
 fn parting_draft(s: &mut Session, p: &Value) -> Result<Value> {
@@ -71,7 +72,22 @@ fn parting_draft(s: &mut Session, p: &Value) -> Result<Value> {
             _ => return Err(bad(cmd, "there are several bodies: give `body`")),
         },
     };
-    super::features::add_feature(s, p, FeatureKind::PartingDraft { plane, angle, method, split, normal: Dir(normal), body })
+    let mut out = super::features::add_feature(s, p, FeatureKind::PartingDraft { plane, angle, method, split, normal: Dir(normal), body })?;
+    // What the feature did with each face.
+    let faces = out
+        .get("feature")
+        .and_then(Value::as_u64)
+        .and_then(|id| s.model.result(id).and_then(|res| res.state.parting_draft_report(id)).cloned())
+        .map(|r| PartingDraftFaces {
+            drafted: r.drafted,
+            followed: r.followed,
+            kept_taper: r.kept_taper,
+            natural_draft: r.natural_draft,
+            left_alone: r.left_alone,
+        })
+        .unwrap_or_default();
+    out["faces"] = serde_json::to_value(faces).map_err(|e| crate::EngineError::Internal(cmd.into(), e.to_string()))?;
+    Ok(out)
 }
 
 impl Session {

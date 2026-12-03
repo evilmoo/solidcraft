@@ -31,6 +31,8 @@
 //!   far end keeps its size; the shorter side's end comes out oversize. There is never a step.
 use std::collections::{BTreeMap, BTreeSet};
 
+use serde::Serialize;
+
 use solidcraft_geom::prelude::*;
 use solidcraft_kernel::api::{Plane, Vec3};
 use solidcraft_kernel::history::{FaceOrigin, History};
@@ -340,6 +342,82 @@ fn refusal_message(doc: &Document, mb: &ModelBody, refused: &[(usize, Why)], ang
     format!("{head}: {}", parts.join("; "))
 }
 
+/// What Parting Draft did with each face of its body (the body before the feature), by face
+/// name, from its last build: the reply lists them so a script or an agent sees what the tool
+/// did without comparing face lists. A face the plane cut is listed once, under what it had done
+/// on either side, in this order of precedence.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct PartingDraftReport {
+    /// Walls tilted by the angle.
+    pub drafted: Vec<String>,
+    /// (POC, `full_round_follow`) Full-round ends that moved with their drafted walls.
+    pub followed: Vec<String>,
+    /// Wall cones that already had the angle's draft, kept as they were.
+    pub kept_taper: Vec<String>,
+    /// Rounds cut through their axis by the parting plane, which have natural draft.
+    pub natural_draft: Vec<String>,
+    /// Faces left as they were: planes across the pull (and in the parting plane), and faces
+    /// that already lean away by the angle (with the rounds that ride them).
+    pub left_alone: Vec<String>,
+}
+
+/// What the draft does with a face, by precedence (see [`PartingDraftReport`]).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+enum Done {
+    Drafted,
+    Followed,
+    KeptTaper,
+    NaturalDraft,
+    LeftAlone,
+}
+
+/// Whether face `k` is a full-round end that follows the walls (always false without the POC).
+fn follows(b: &kernel::Body, k: usize, n: Vec3, plane: &Plane, on_plane: f64) -> bool {
+    #[cfg(feature = "full_round_follow")]
+    return full_round_end(b, k, n, plane, on_plane);
+    #[cfg(not(feature = "full_round_follow"))]
+    {
+        let _ = (b, k, n, plane, on_plane);
+        false
+    }
+}
+
+/// What the draft does with each face of `b`, one side (`side` +1 or −1 along `n`) that has
+/// passed [`refused_on_side`]: walls are drafted unless they already have the draft, and every
+/// face left over already has it.
+fn done_on_side(b: &kernel::Body, n: Vec3, side: f64, plane: &Plane, on_plane: f64, angle: f64) -> Vec<(usize, Done)> {
+    (0..b.face_count())
+        .map(|k| {
+            let done = match face_role(b, k, n, plane, on_plane) {
+                Role::Wall if has_draft(b, k, n * side, angle) => Done::KeptTaper,
+                Role::Wall => Done::Drafted,
+                Role::NaturalDraft => Done::NaturalDraft,
+                Role::Leave => Done::LeftAlone,
+                Role::Refuse if follows(b, k, n, plane, on_plane) => Done::Followed,
+                Role::Refuse => Done::LeftAlone,
+            };
+            (k, done)
+        })
+        .collect()
+}
+
+/// The report for faces `done` of `mb` (faces of the body before the feature).
+fn report(mb: &ModelBody, done: &BTreeMap<usize, Done>) -> PartingDraftReport {
+    let names = crate::naming::face_names(mb);
+    let mut r = PartingDraftReport::default();
+    for (&k, &d) in done {
+        let name = names.get(k).cloned().unwrap_or_else(|| format!("face {k}"));
+        match d {
+            Done::Drafted => r.drafted.push(name),
+            Done::Followed => r.followed.push(name),
+            Done::KeptTaper => r.kept_taper.push(name),
+            Done::NaturalDraft => r.natural_draft.push(name),
+            Done::LeftAlone => r.left_alone.push(name),
+        }
+    }
+    r
+}
+
 /// The faces of `b` with role `want`, by number.
 fn faces_with(b: &kernel::Body, n: Vec3, plane: &Plane, on_plane: f64, want: Role) -> Vec<usize> {
     (0..b.face_count()).filter(|&k| face_role(b, k, n, plane, on_plane) == want).collect()
@@ -573,8 +651,11 @@ pub(crate) fn evaluate(
         if !refused.is_empty() {
             return Err(DocError::Invalid(refusal_message(doc, &mb, &refused, a)));
         }
+        let done: BTreeMap<usize, Done> = done_on_side(&input.body, n, side, &pl, on_plane, a).into_iter().collect();
+        let faces = report(&mb, &done);
         // Nothing is cut, so every wall keeps its name.
         let made = draft_side(input, side, "the walls")?;
+        st.parting_drafts.insert(f.id, faces);
         if let Some(slot) = st.bodies.get_mut(i) {
             *slot = mb.remade(made.drafted);
         }
@@ -599,6 +680,18 @@ pub(crate) fn evaluate(
         let refused: Vec<(usize, Why)> = refused.into_iter().collect();
         return Err(DocError::Invalid(refusal_message(doc, &mb, &refused, a)));
     }
+    // What is done with each face, as faces of the body before the feature (the faces the cut
+    // made, in the parting plane, are left out: they are no face of that body).
+    let mut done: BTreeMap<usize, Done> = BTreeMap::new();
+    for (piece, side) in [(&pos_cut, 1.0), (&neg_cut, -1.0)] {
+        for (k, d) in done_on_side(&piece.body, n, side, &pl, on_plane, a) {
+            if let Some(face) = from_face(piece.body.history(), k, 0) {
+                let first = done.get(&face).map_or(d, |&e| e.min(d));
+                done.insert(face, first);
+            }
+        }
+    }
+    st.parting_drafts.insert(f.id, report(&mb, &done));
     let pos = draft_side(pos_cut, 1.0, "the walls on the pos side")?;
     let neg = draft_side(neg_cut, -1.0, "the walls on the neg side")?;
     // The faces the plane cuts: those with a piece on each side. Only their pieces get side tags
