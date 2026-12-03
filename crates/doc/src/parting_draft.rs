@@ -185,6 +185,31 @@ fn nearly_square(b: &kernel::Body, k: usize, p: Vec3) -> bool {
         if (SQUARE..UNDERCUT_SLACK.sin()).contains(&Vec3::from(normal).dot(p).abs()))
 }
 
+/// Whether face `k` of side `b` (pulled along `p`) is a plane square to the pull that faces back
+/// toward the parting plane with material between them: the top of a window through a wall
+/// (Leo's W-A). A ray from just under the face straight toward the plane (exact) meets a face
+/// that looks back up at it (a floor) before the plane. A face open to the plane, like the
+/// ceiling of a pocket cut from the parting face, meets none: the walls the ray runs along look
+/// across it, not up.
+fn overhang(b: &kernel::Body, k: usize, p: Vec3, plane: &Plane, on_plane: f64) -> bool {
+    let Some(FaceSurface::Plane { normal, point }) = kernel::face_surface(b, k) else { return false };
+    if Vec3::from(normal).dot(p) > -1.0 + SQUARE {
+        return false;
+    }
+    let Some((at, _)) = normal_near(b, k, point) else { return false };
+    let reach = plane.height(at).abs();
+    if reach <= on_plane {
+        return false;
+    }
+    let eps = (b.size() * 1e-6).max(1e-6);
+    let from = at - p * eps;
+    let Ok(hits) = b.face_hits_by_ray([from.x, from.y, from.z], [-p.x, -p.y, -p.z]) else { return false };
+    hits.iter().any(|h| {
+        let at = Vec3::new(h.point[0], h.point[1], h.point[2]);
+        h.distance > eps && h.distance < reach - on_plane && b.face_normal_at(h.face, at).ok().flatten().is_some_and(|n| n.dot(p) > 1e-6)
+    })
+}
+
 /// Why a face is refused, the worst first.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum Why {
@@ -368,6 +393,12 @@ fn refused_on_side(
         });
         if beside_a_wall {
             out.push((k, Why::TooLittle));
+        }
+    }
+    // A face square to the pull that faces back at the plane over material: an undercut.
+    for k in faces_with(b, n, plane, on_plane, Role::Leave) {
+        if overhang(b, k, p, plane, on_plane) {
+            out.push((k, Why::Undercut));
         }
     }
     for k in faces_with(b, n, plane, on_plane, Role::Refuse) {

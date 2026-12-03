@@ -889,3 +889,19 @@ fn a_side_within_the_threshold_of_square_is_refused_with_what_to_do() {
     assert!(e.contains("within 0.01° of square") && e.contains("square them up") && !e.contains("undercut"), "{e}");
 }
 
+
+/// A square window through a wall across the pull is closed inside one side: its top faces back
+/// at the parting plane over the window's floor, an undercut needing a core, like a round hole
+/// there (Leo's W-A). A pocket cut from the parting face stays open to it and drafts.
+#[test]
+fn a_window_through_a_wall_is_an_undercut_but_a_pocket_from_the_parting_face_is_not() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 60, "width": 10, "height": 50, "center": [0, 0, 25], "body_name": "Wall"}));
+    run(&mut s, "solid.box", json!({"length": 20, "width": 10, "height": 20, "center": [0, 0, 25], "operation": "cut", "targets": ["Wall"], "name": "Window"}));
+    let e = s.execute("solid.parting_draft", &json!({"plane": "XY", "angle": 1.5})).expect_err("refused").to_string();
+    assert!(e.contains("undercut") && e.contains("Window"), "{e}");
+    let mut s = block(0.0, 20.0);
+    run(&mut s, "solid.box", json!({"length": 20, "width": 10, "height": 5, "corner": [-10, -5, 0], "operation": "cut", "targets": ["Part"], "name": "Pocket"}));
+    let r = run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 1.5}));
+    assert!(listed(&r, "left_alone").iter().any(|n| n.starts_with("F2")), "the pocket's ceiling is left alone: {r}");
+}
