@@ -426,3 +426,58 @@ fn a_wall_extruded_from_a_spline_outline_is_drafted() {
     // the outline's extreme points sit at the parting line, where the wall grows the most
     assert!((hi[0] - hi0[0] - grow).abs() < 0.02 && (lo0[0] - lo[0] - grow).abs() < 0.02, "{lo0:?} {hi0:?} → {lo:?} {hi:?}");
 }
+
+/// The radii of `body`'s cylindrical faces and how many cone faces it has.
+fn rounds(s: &mut Session, body: &str) -> (Vec<f64>, usize) {
+    let r = run(s, "model.faces", json!({"body": body}));
+    let fs = r["faces"].as_array().expect("faces");
+    let radii = fs.iter().filter_map(|f| f["cylinder"]["radius"].as_f64()).collect();
+    let cones = fs.iter().filter(|f| f["surface_type"] == "cone").count();
+    (radii, cones)
+}
+
+/// A round added after a draft, between a drafted side and the top, meets both at no less
+/// than the angle: a Parting Draft on the drafted block leaves it alone (and the drafted
+/// sides), drafting only the hole drilled through it.
+#[test]
+fn a_round_added_after_a_draft_is_left_alone() {
+    let mut s = block(0.0, 20.0);
+    run(&mut s, "solid.draft", json!({"faces": [[20, 0, 10], [-20, 0, 10], [0, 15, 10], [0, -15, 10]], "angle": 2, "neutral": "XY"}));
+    run(&mut s, "solid.fillet", json!({"edges": [[20.0 - 20.0 * t(2.0), 0, 20]], "radius": 3}));
+    run(&mut s, "solid.cylinder", json!({"radius": 2, "height": 30, "base": [0, 0, -5], "operation": "cut", "targets": ["Part"]}));
+    run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 1}));
+    let (radii, cones) = rounds(&mut s, "Part");
+    assert_eq!(cones, 1, "the hole is drafted into a cone");
+    assert!(radii.len() == 1 && (radii[0] - 3.0).abs() < 1e-9, "the round is kept: {radii:?}");
+}
+
+/// A second Parting Draft at the same angle on a pad whose full-round ends followed the first:
+/// the ends meet the drafted flats at exactly the angle, so they are left alone with them,
+/// keeping the radius the first draft gave them (6 + 0.10564… mm), and the hole drilled along
+/// the pull since is drafted.
+#[cfg(feature = "full_round_follow")]
+#[test]
+fn a_second_parting_draft_leaves_full_round_ends_that_followed_the_first() {
+    let mut s = Session::default();
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "PadSketch"}));
+    run(&mut s, "sketch.draw.dimensioned", json!({"command": "sketch.slot.overall", "params": {"p0": [-15, 0], "p1": [15, 0], "width": 12}, "dimensions": {"length": "30 mm", "width": "12 mm"}}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.extrude", json!({"distance": "8 mm", "name": "Pad", "operation": "new"}));
+    run(&mut s, "solid.parting_draft", json!({"plane": "YZ", "angle": "1 deg"}));
+    let body = run(&mut s, "inspect.measure", json!({"summary": true}))["bodies"][0]["name"].as_str().expect("body").to_string();
+    run(&mut s, "solid.cylinder", json!({"radius": 1, "height": 40, "base": [-20, 0, 4], "axis": "X", "operation": "cut", "targets": [body]}));
+    run(&mut s, "solid.parting_draft", json!({"plane": "YZ", "angle": "1 deg"}));
+    let (radii, cones) = rounds(&mut s, &body);
+    assert_eq!(cones, 2, "the hole is drafted, one cone on each side");
+    let grown = 6.0 + 0.105_644_357_832_750_83;
+    assert!(radii.len() == 2 && radii.iter().all(|r| (r - grown).abs() < 1e-9), "the ends keep their radius: {radii:?}");
+}
+
+/// A body drafted all round has no walls left: the refusal says it is drafted already.
+#[test]
+fn a_body_drafted_already_says_so() {
+    let mut s = block(0.0, 20.0);
+    run(&mut s, "solid.draft", json!({"faces": [[20, 0, 10], [-20, 0, 10], [0, 15, 10], [0, -15, 10]], "angle": 2, "neutral": "XY"}));
+    let e = s.execute("solid.parting_draft", &json!({"plane": "XY", "angle": 1})).expect_err("refused").to_string();
+    assert!(e.contains("already lean away"), "{e}");
+}

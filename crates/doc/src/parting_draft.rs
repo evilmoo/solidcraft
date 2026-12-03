@@ -9,6 +9,8 @@
 //! - on each side, any other face that already leans away from the parting plane by at least
 //!   the angle everywhere (a tapered plane, a cone, a dome) is left alone too, from the kernel's
 //!   proved range of the face's normals; a wall cone that already has the angle keeps its taper;
+//!   a round across the pull tangent to two planes that already have the angle (a full-round
+//!   end that followed an earlier draft, or a round added after one) is left alone with them;
 //! - refused, grouped by why and by the feature that made them: faces that lean back toward the
 //!   parting plane (undercuts), and faces with less than the angle that can't follow a drafted
 //!   wall yet, such as a round along a top edge.
@@ -133,6 +135,41 @@ fn has_draft(b: &kernel::Body, k: usize, p: Vec3, angle: f64) -> bool {
     matches!(b.face_normal_angle_interval(k, p), Ok(Some([_, hi])) if hi <= std::f64::consts::FRAC_PI_2 - angle + DRAFT_SLACK)
 }
 
+/// Whether face `k` of `b` is a round across the pull `p` whose normals run only between those of
+/// planes that already have the angle's draft: a cylinder whose axis is square to `p`, tangent
+/// to at least two planes of `b` that have the draft (from exact surfaces). `hi` is the kernel's
+/// proved bound on its normals' angle to `p`, `None` when it has none (a round held as a blend).
+///
+/// The kernel's bound for a cylinder is taken over a ball round the whole face, so it reaches
+/// past the face's own normals: a round that followed a drafted wall, which meets that wall at
+/// exactly the angle, is bounded just over it. Its normals sweep the arc between the planes'
+/// normals at its tangent lines, both within a quarter turn less the angle of `p`. The short
+/// arc between them stays within that; the long one passes the far side of `p`, past a quarter
+/// turn. So the round has the draft when its bound shows no normal past a quarter turn, or, for
+/// a blend, whose section never turns a half turn, always.
+fn rides_drafted_planes(b: &kernel::Body, k: usize, p: Vec3, angle: f64, hi: Option<f64>) -> bool {
+    if hi.is_some_and(|hi| hi > std::f64::consts::FRAC_PI_2 + DRAFT_SLACK) {
+        return false;
+    }
+    let Some(FaceSurface::Cylinder { origin, axis, radius }) = kernel::face_surface(b, k) else { return false };
+    let axis = Vec3::from(axis);
+    if axis.dot(p).abs() >= SQUARE {
+        return false;
+    }
+    let tangent = (0..b.face_count())
+        .filter(|&j| j != k)
+        .filter(|&j| match kernel::face_surface(b, j) {
+            Some(FaceSurface::Plane { normal, point }) => {
+                let normal = Vec3::from(normal);
+                normal.dot(axis).abs() < SQUARE && ((origin - point).dot(normal).abs() - radius).abs() < 1e-7 * radius.max(1.0)
+            }
+            _ => false,
+        })
+        .filter(|&j| has_draft(b, j, p, angle))
+        .count();
+    tangent >= 2
+}
+
 /// The faces of one side `b` (pulled along `side` × `n`) that can't be drafted, with why: those
 /// whose surface is neither drafted nor left alone, unless they already have the angle's draft
 /// everywhere (a tapered plane, a cone, a dome).
@@ -146,6 +183,8 @@ fn refused_on_side(b: &kernel::Body, n: Vec3, side: f64, plane: &Plane, on_plane
         }
         let why = match b.face_normal_angle_interval(k, p)? {
             Some([_, hi]) if hi <= std::f64::consts::FRAC_PI_2 - angle + DRAFT_SLACK => continue,
+            Some([_, hi]) if rides_drafted_planes(b, k, p, angle, Some(hi)) => continue,
+            None if rides_drafted_planes(b, k, p, angle, None) => continue,
             Some([_, hi]) if hi > std::f64::consts::FRAC_PI_2 + DRAFT_SLACK => Why::Undercut,
             Some(_) => Why::TooLittle,
             // A round held as a blend has no bounded normals, but it meets its wall
@@ -418,7 +457,14 @@ pub(crate) fn evaluate(
     // Faces are refused side by side, after the cut ([`refused_on_side`]): a face's draft
     // depends on the side it is on.
     if faces_with(&mb.body, n, &pl, on_plane, Role::Wall).is_empty() {
-        return Err(DocError::Invalid("the body has no walls to draft: no planes along the parting plane's normal, and no cylinders or cones around it".into()));
+        // A body drafted before has no planes left along the normal: say so rather than that
+        // it has nothing that could be drafted.
+        let leaning = !faces_with(&mb.body, n, &pl, on_plane, Role::Refuse).is_empty();
+        return Err(DocError::Invalid(if leaning {
+            "the body has no walls left to draft: its sides already lean away from the parting plane (drafted before?), and no planes along its normal or cylinders or cones around it remain".into()
+        } else {
+            "the body has no walls to draft: no planes along the parting plane's normal, and no cylinders or cones around it".into()
+        }));
     }
 
     let (lo, hi) = heights(&mb.body, &pl)?;
