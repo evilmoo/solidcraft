@@ -12,7 +12,7 @@
 //!   a round across the pull tangent to two planes that already have the angle (a full-round
 //!   end that followed an earlier draft, or a round added after one) is left alone with them;
 //! - refused, grouped by why and by the feature that made them: faces that lean back toward the
-//!   parting plane (undercuts), holes and inside rounds across the pull, planes and wall cones
+//!   parting plane by more than 0.01° (undercuts; less is taken as a drawing artefact), holes and inside rounds across the pull, planes and wall cones
 //!   that lean away by less than the angle (drafted before at a smaller angle), and faces with
 //!   less than the angle that can't follow a drafted wall yet, such as a round along a top edge.
 //!   A wall cone's draft is read from one exact normal ([`cone_lean`]), not the kernel's range.
@@ -167,6 +167,13 @@ enum Why {
 /// as the angle's draft: a face drafted by exactly the angle before keeps it.
 const DRAFT_SLACK: f64 = 1e-9;
 
+/// How far (radians) a face may lean back toward the parting plane before it counts as an
+/// undercut: 0.01°. Below it the lean is a drawing artefact, not a shape (a sketch arc through a
+/// rounded point, 24.495 for √600, meets its wall 0.0028° off tangent; Leo's E-2), well under
+/// any casting tolerance (0.01° over 25 mm is 0.004 mm). The face is then judged as square to
+/// the pull. A fixed POC value; the proposal's user-set undercut threshold is a separate idea.
+const UNDERCUT_SLACK: f64 = 0.01 * std::f64::consts::PI / 180.0;
+
 /// The least lean (radians) that counts as leaning away from the parting plane at all: for
 /// telling a face drafted before at a smaller angle from one never drafted.
 const LEANS_AWAY: f64 = 1e-6;
@@ -262,7 +269,7 @@ fn faces_back(b: &kernel::Body, k: usize, p: Vec3) -> bool {
 /// turn. So the round has the draft when its bound shows no normal past a quarter turn, or, for
 /// a blend, whose section never turns a half turn, always.
 fn rides_drafted_planes(b: &kernel::Body, k: usize, p: Vec3, angle: f64, hi: Option<f64>) -> bool {
-    if hi.is_some_and(|hi| hi > std::f64::consts::FRAC_PI_2 + DRAFT_SLACK) {
+    if hi.is_some_and(|hi| hi > std::f64::consts::FRAC_PI_2 + UNDERCUT_SLACK) {
         return false;
     }
     let Some(FaceSurface::Cylinder { origin, axis, radius }) = kernel::face_surface(b, k) else { return false };
@@ -301,7 +308,7 @@ fn refused_on_side(
     // refused when it leans back or leans away by less.
     for k in faces_with(b, n, plane, on_plane, Role::Wall) {
         match cone_lean(b, k, p) {
-            Some(lean) if lean > std::f64::consts::FRAC_PI_2 + DRAFT_SLACK => out.push((k, Why::Undercut)),
+            Some(lean) if lean > std::f64::consts::FRAC_PI_2 + UNDERCUT_SLACK => out.push((k, Why::Undercut)),
             Some(lean) if lean > std::f64::consts::FRAC_PI_2 - angle + DRAFT_SLACK => out.push((k, Why::DraftedLess)),
             _ => {}
         }
@@ -323,7 +330,7 @@ fn refused_on_side(
             None if rides_drafted_planes(b, k, p, LEANS_AWAY, None) => Why::DraftedLess,
             _ if hole_across(b, k, p) => Why::HoleAcross,
             _ if faces_back(b, k, p) => Why::Undercut,
-            Some([_, hi]) if hi > std::f64::consts::FRAC_PI_2 + DRAFT_SLACK => Why::Undercut,
+            Some([_, hi]) if hi > std::f64::consts::FRAC_PI_2 + UNDERCUT_SLACK => Why::Undercut,
             Some(_) if matches!(kernel::face_surface(b, k), Some(FaceSurface::Plane { .. })) => Why::DraftedLess,
             Some(_) => Why::TooLittle,
             // A round held as a blend has no bounded normals, but it meets its wall

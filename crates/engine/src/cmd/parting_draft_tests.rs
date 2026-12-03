@@ -824,3 +824,19 @@ fn split_names_that_cannot_be_used_are_reported() {
     let r = run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 1, "body_names": ["A", "B"]}));
     assert!(r["warning"].as_str().is_some_and(|w| w.contains("is for split")), "{r}");
 }
+
+/// An arc drawn through a rounded point (24.495 for √600) meets its wall 0.0028° off tangent, so
+/// at the joint it leans back toward the parting plane by that much. Under the 0.01° undercut
+/// threshold that's a drawing artefact: it's judged as an arc tangent to the wall (refused as a
+/// round that can't follow), not as an undercut (Leo's E-2, user 2026-12-03).
+#[test]
+fn a_lean_back_under_a_hundredth_of_a_degree_is_not_an_undercut() {
+    let mut s = Session::default();
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "A"}));
+    run(&mut s, "sketch.line", json!({"points": [[0, 24.495], [-20, 24.495], [-20, -20], [20, -20], [20, 0]]}));
+    run(&mut s, "sketch.arc.three_point", json!({"start": [20, 0], "through": [12.678, 17.678], "end": [0, 24.495]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.extrude", json!({"distance": 10, "operation": "new", "name": "Plate"}));
+    let e = s.execute("solid.parting_draft", &json!({"plane": {"origin": [0, -5, 0], "normal": [0, 1, 0]}, "angle": 1.5})).expect_err("refused").to_string();
+    assert!(!e.contains("undercut") && e.contains("can't follow"), "{e}");
+}
