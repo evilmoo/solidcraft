@@ -2412,6 +2412,10 @@ pub fn full_round_followers(
         if picked.contains(&f) {
             continue;
         }
+        if let Some(s) = boss_round_follower(k, b, f, picked, drafted)? {
+            out.push((f, s));
+            continue;
+        }
         let Some(own) = b.face(f)?.surface.as_ref() else {
             continue;
         };
@@ -2568,4 +2572,107 @@ pub fn full_round_followers(
         out.push((f, grown));
     }
     Ok(out)
+}
+
+/// (SolidCraft #12626 experiment, `full_round_follow`) A round on a boss's top edge that follows
+/// the boss's drafted side: face `f` of `b`, not in `picked`, a torus tangent along a shared
+/// edge to a picked cylinder about the same axis (whose drafted surface, `drafted[i]`, is a
+/// cone about it) and to a plane square to the axis that stays. A cone and a plane square to
+/// its axis are both symmetric about it, so the round between them is still a torus: the tube
+/// keeps its radius and its centre's height (it stays tangent to the plane), and its distance
+/// from the axis becomes the cone's radius at that height plus or minus r / cos(semi-angle), on
+/// the side the old tube was. The new torus keeps the old one's frame and sweep; its tube's
+/// angles are widened by the semi-angle and a degree for the moved tangent lines.
+///
+/// # Errors
+///
+/// Those of the topology reads and of the torus's construction.
+#[cfg(feature = "full_round_follow")]
+fn boss_round_follower(k: &Kernel, b: &Brep, f: FaceId, picked: &[FaceId], drafted: &[Surface]) -> Result<Option<Surface>> {
+    use crate::geom::extent2d::Extent2d;
+    use crate::surface::torus::{Torus, TorusOptions};
+    use crate::topology::topology_traverser::face_edges;
+    let dir = |v: Vec3| {
+        let l = v.length();
+        (l > 0.0).then(|| v * (1.0 / l))
+    };
+    let Some(own) = b.face(f)?.surface.as_ref() else {
+        return Ok(None);
+    };
+    let SurfaceKind::Torus(t) = own.kind() else {
+        return Ok(None);
+    };
+    let pos = t.base.position;
+    let Some(axis) = dir(pos.x_axis().cross(pos.y_axis())) else {
+        return Ok(None);
+    };
+    let c0 = pos.origin();
+    let (major, minor) = (t.major_radius, t.minor_radius);
+    let tol = 1e-7 * major.max(1.0);
+    let edges = face_edges(b, f)?;
+    let beside = |g: FaceId| -> Result<bool> { Ok(face_edges(b, g)?.iter().any(|e| edges.contains(e))) };
+    // the drafted side: (old tube's offset from it, its new cone)
+    let mut side = None;
+    for (i, &p) in picked.iter().enumerate() {
+        let Some(s) = b.face(p)?.surface.as_ref() else {
+            continue;
+        };
+        let Some(AnalyticSupport::Cylinder { placement, radius }) = AnalyticSupport::of(s) else {
+            continue;
+        };
+        let Some(ca) = dir(placement.x_axis().cross(placement.y_axis())) else {
+            continue;
+        };
+        let off = placement.origin() - c0;
+        let coaxial = ca.cross(axis).length() < 1e-9 && (off - axis * off.dot(axis)).length() < tol;
+        if !coaxial || ((major - radius).abs() - minor).abs() > tol || !beside(p)? {
+            continue;
+        }
+        let Some(AnalyticSupport::Cone { placement: cp, base_radius, semi_angle_deg }) = drafted.get(i).and_then(AnalyticSupport::of) else {
+            continue;
+        };
+        side = Some((major - radius, cp, base_radius, semi_angle_deg));
+        break;
+    }
+    let Some((g0, cp, b0, semi)) = side else {
+        return Ok(None);
+    };
+    // the plane that stays: square to the axis, tangent to the tube, beside the round
+    let mut top = false;
+    for &g in b.face_list() {
+        if g == f || picked.contains(&g) {
+            continue;
+        }
+        let Some(s) = b.face(g)?.surface.as_ref() else {
+            continue;
+        };
+        let Some(AnalyticSupport::Plane { placement, .. }) = AnalyticSupport::of(s) else {
+            continue;
+        };
+        let Some(pn) = dir(placement.x_axis().cross(placement.y_axis())) else {
+            continue;
+        };
+        if pn.cross(axis).length() < 1e-9 && ((placement.origin() - c0).dot(axis).abs() - minor).abs() < tol && beside(g)? {
+            top = true;
+            break;
+        }
+    }
+    if !top {
+        return Ok(None);
+    }
+    let Some(ca) = dir(cp.x_axis().cross(cp.y_axis())) else {
+        return Ok(None);
+    };
+    let alpha = semi.to_radians();
+    let rho = b0 + (c0 - cp.origin()).dot(ca) * det::tan(alpha);
+    let new_major = rho + g0.signum() * minor / det::cos(alpha);
+    if !(new_major > minor && new_major.is_finite()) {
+        return Ok(None);
+    }
+    let d = t.base.anal_uv_domain;
+    let margin = semi.abs() + 1.0;
+    let dom = Extent2d::from_bounds(d.min.x, d.min.y - margin, d.max.x, d.max.y + margin);
+    let opts = TorusOptions { swap_uv: t.base.swap_uv, inside_out: t.inside_out, circle_nurb: None };
+    let torus = Torus::new(k, c0, pos.x_axis(), pos.y_axis(), dom, new_major, minor, opts)?;
+    Ok(Some(Surface::from(torus)))
 }

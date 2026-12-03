@@ -120,6 +120,37 @@ fn full_round_end(b: &kernel::Body, k: usize, n: Vec3, plane: &Plane, on_plane: 
     walls >= 2 || (walls == 1 && tangent.len() >= 2)
 }
 
+/// (POC, `full_round_follow`) Whether face `k` of `b` is a round on a boss's top edge that
+/// follows the boss's drafted side: a torus whose axis runs along the pull, tangent to a wall
+/// that is a cylinder about the same axis (it becomes a cone) and to a plane square to the
+/// axis that stays, from exact surfaces. Its tube keeps its radius and height and moves to
+/// touch the cone.
+#[cfg(feature = "full_round_follow")]
+fn boss_round(b: &kernel::Body, k: usize, n: Vec3, plane: &Plane, on_plane: f64) -> bool {
+    let Some(FaceSurface::Torus { center, axis, major, minor }) = kernel::face_surface(b, k) else { return false };
+    let axis = Vec3::from(axis);
+    if axis.cross(n).len() >= SQUARE {
+        return false;
+    }
+    let tol = 1e-7 * major.max(1.0);
+    let mut side = false;
+    let mut top = false;
+    for j in (0..b.face_count()).filter(|&j| j != k) {
+        match kernel::face_surface(b, j) {
+            Some(FaceSurface::Cylinder { origin, axis: ca, radius }) if role(kernel::face_surface(b, j), n, plane, on_plane) == Role::Wall => {
+                let off = origin - center;
+                let coaxial = Vec3::from(ca).cross(axis).len() < SQUARE && (off - axis * off.dot(axis)).len() < tol;
+                side |= coaxial && ((major - radius).abs() - minor).abs() < tol;
+            }
+            Some(FaceSurface::Plane { normal, point }) => {
+                top |= Vec3::from(normal).cross(axis).len() < SQUARE && ((point - center).dot(axis).abs() - minor).abs() < tol;
+            }
+            _ => {}
+        }
+    }
+    side && top
+}
+
 /// The exact range of angles between `p` and the normals of face `k` of `b`, when it is a
 /// cylinder whose axis runs across `p`: the kernel's bound for a cylinder is taken over a ball
 /// round the whole face and reaches past an arc's own normals (an arc tangent to one wall is
@@ -147,6 +178,13 @@ fn normal_range(b: &kernel::Body, k: usize, p: Vec3) -> Result<Option<[f64; 2]>>
     Ok(b.face_normal_angle_interval(k, p)?)
 }
 
+/// Whether face `k` of `b` is a plane within the undercut threshold of square to the pull `p`,
+/// but not square: drawn a hair off (Leo: a plate tilted 0.005°).
+fn nearly_square(b: &kernel::Body, k: usize, p: Vec3) -> bool {
+    matches!(kernel::face_surface(b, k), Some(FaceSurface::Plane { normal, .. })
+        if (SQUARE..UNDERCUT_SLACK.sin()).contains(&Vec3::from(normal).dot(p).abs()))
+}
+
 /// Why a face is refused, the worst first.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum Why {
@@ -157,6 +195,9 @@ enum Why {
     /// A plane or a cone about the pull that leans away, but by less than the angle (drafted
     /// before, or a gentle slope): drafting a face already tilted isn't supported.
     DraftedLess,
+    /// A plane within the undercut threshold of square to the pull but not exactly: the
+    /// kernel's draft takes only walls exactly along the pull.
+    NearlySquare,
     /// It has less than the draft angle somewhere and can't follow the drafted walls.
     TooLittle,
     /// Its draft can't be proved (a mesh body, or a surface the kernel can't bound).
@@ -313,11 +354,27 @@ fn refused_on_side(
             _ => {}
         }
     }
+    // A ring left alone (natural draft) that a drafted plane is tangent to can't stay put while
+    // that plane tilts, and can't follow it (the round between a cylinder and a tilted plane is
+    // no longer a ring): a boss's top round parted through its axis (Leo's G-2).
+    for k in faces_with(b, n, plane, on_plane, Role::NaturalDraft) {
+        let Some(FaceSurface::Torus { center, axis, minor, .. }) = kernel::face_surface(b, k) else { continue };
+        let axis = Vec3::from(axis);
+        let beside_a_wall = faces_with(b, n, plane, on_plane, Role::Wall).into_iter().any(|j| match kernel::face_surface(b, j) {
+            Some(FaceSurface::Plane { normal, point }) => {
+                Vec3::from(normal).cross(axis).len() < SQUARE && ((point - center).dot(axis).abs() - minor).abs() < 1e-7 * minor.max(1.0)
+            }
+            _ => false,
+        });
+        if beside_a_wall {
+            out.push((k, Why::TooLittle));
+        }
+    }
     for k in faces_with(b, n, plane, on_plane, Role::Refuse) {
         // A round that follows the walls: a full-round end, or a corner round beside one wall,
         // whether the design drew it or a fillet added it (user, 2026-12-03).
         #[cfg(feature = "full_round_follow")]
-        if full_round_end(b, k, n, plane, on_plane) {
+        if full_round_end(b, k, n, plane, on_plane) || boss_round(b, k, n, plane, on_plane) {
             continue;
         }
         let why = match normal_range(b, k, p)? {
@@ -328,6 +385,7 @@ fn refused_on_side(
             // that followed an earlier, smaller draft): already tilted, not a round to add after.
             Some([_, hi]) if rides_drafted_planes(b, k, p, LEANS_AWAY, Some(hi)) => Why::DraftedLess,
             None if rides_drafted_planes(b, k, p, LEANS_AWAY, None) => Why::DraftedLess,
+            _ if nearly_square(b, k, p) => Why::NearlySquare,
             _ if hole_across(b, k, p) => Why::HoleAcross,
             _ if faces_back(b, k, p) => Why::Undercut,
             Some([_, hi]) if hi > std::f64::consts::FRAC_PI_2 + UNDERCUT_SLACK => Why::Undercut,
@@ -388,7 +446,7 @@ fn refusal_message(doc: &Document, mb: &ModelBody, refused: &[(usize, Why)], ang
     };
     let deg = degrees(angle);
     let mut parts = Vec::new();
-    for why in [Why::Undercut, Why::HoleAcross, Why::DraftedLess, Why::TooLittle, Why::Unproved] {
+    for why in [Why::Undercut, Why::HoleAcross, Why::DraftedLess, Why::NearlySquare, Why::TooLittle, Why::Unproved] {
         let faces: Vec<String> =
             refused.iter().filter(|(_, w)| *w == why).map(|&(k, _)| names.get(k).cloned().unwrap_or_else(|| format!("face {k}"))).collect();
         if faces.is_empty() {
@@ -460,6 +518,10 @@ fn refusal_message(doc: &Document, mb: &ModelBody, refused: &[(usize, Why)], ang
                     ),
                 },
             ),
+            Why::NearlySquare => (
+                if one { "is within 0.01° of square to the pull, but not exactly" } else { "are within 0.01° of square to the pull, but not exactly" },
+                "the draft takes walls exactly along the pull: square them up where they're made (their sketch)".to_string(),
+            ),
             Why::Unproved => ("can't be checked for draft", "draft the faces by hand".to_string()),
         };
         parts.push(format!("{} {what} ({from}: {shown}{more}): {advice}", faces.len()));
@@ -501,7 +563,7 @@ enum Done {
 /// Whether face `k` is a full-round end that follows the walls (always false without the POC).
 fn follows(b: &kernel::Body, k: usize, n: Vec3, plane: &Plane, on_plane: f64) -> bool {
     #[cfg(feature = "full_round_follow")]
-    return full_round_end(b, k, n, plane, on_plane);
+    return full_round_end(b, k, n, plane, on_plane) || boss_round(b, k, n, plane, on_plane);
     #[cfg(not(feature = "full_round_follow"))]
     {
         let _ = (b, k, n, plane, on_plane);

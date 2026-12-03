@@ -840,3 +840,51 @@ fn a_lean_back_under_a_hundredth_of_a_degree_is_not_an_undercut() {
     let e = s.execute("solid.parting_draft", &json!({"plane": {"origin": [0, -5, 0], "normal": [0, 1, 0]}, "angle": 1.5})).expect_err("refused").to_string();
     assert!(!e.contains("undercut") && e.contains("can't follow"), "{e}");
 }
+
+/// A puck Ø30 × 20 with a 2 mm round on its top edge (Leo's G-1 and G-2).
+fn puck_with_a_top_round() -> Session {
+    let mut s = Session::default();
+    run(&mut s, "solid.cylinder", json!({"radius": 15, "height": 20, "base": [0, 0, 0], "axis": "Z", "body_name": "Puck"}));
+    run(&mut s, "solid.fillet", json!({"edges": [[15, 0, 20]], "radius": 2, "name": "TopRound"}));
+    s
+}
+
+/// Parted on its bottom (XY), the puck's side becomes a cone and its top stays: the round
+/// between them is still a ring, which follows the cone with its tube's radius and height kept
+/// (Leo's G-1).
+#[cfg(feature = "full_round_follow")]
+#[test]
+fn a_bosss_top_round_follows_its_drafted_side() {
+    let mut s = puck_with_a_top_round();
+    let (before, ..) = measure(&mut s);
+    let r = run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 1.5}));
+    assert!(listed(&r, "followed").iter().any(|n| n.contains("blend")), "{r}");
+    let (v, _, hi, _) = measure(&mut s);
+    assert!(v > before && (hi[2] - 20.0).abs() < 1e-9, "Enlarge adds material, the top stays at 20: {before} -> {v}, {hi:?}");
+}
+
+/// Parted through its axis (XZ), the puck's side has natural draft and stays, its top tilts, so
+/// the round between them can't stay and can't follow: refused by name, not with the kernel's
+/// "wall is too thick" (Leo's G-2).
+#[test]
+fn a_bosss_top_round_parted_through_its_axis_is_refused_by_name() {
+    let mut s = puck_with_a_top_round();
+    let e = s.execute("solid.parting_draft", &json!({"plane": "XZ", "angle": 1.5})).expect_err("refused").to_string();
+    assert!(e.contains("can't follow") && e.contains("TopRound") && !e.contains("too thick"), "{e}");
+}
+
+/// A side leaning back 0.005°, within the undercut threshold: not an undercut, and not "already
+/// leans away"; the kernel's draft takes only exact walls, so it's refused with what to do
+/// (Leo's note on 8c4d77ca6b).
+#[test]
+fn a_side_within_the_threshold_of_square_is_refused_with_what_to_do() {
+    let mut s = Session::default();
+    run(&mut s, "sketch.create", json!({"plane": "XZ", "name": "Section"}));
+    // sides widen 10·tan 0.005° over the 10 mm height (the sketch's second axis is −Z)
+    let w = 20.0 + 10.0 * 0.005_f64.to_radians().tan();
+    run(&mut s, "sketch.line", json!({"points": [[-20, 0], [20, 0], [w, -10], [-w, -10], [-20, 0]]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.extrude", json!({"distance": 30, "direction": "symmetric", "name": "Block", "operation": "new"}));
+    let e = s.execute("solid.parting_draft", &json!({"plane": "XY", "angle": 1.5})).expect_err("refused").to_string();
+    assert!(e.contains("within 0.01° of square") && e.contains("square them up") && !e.contains("undercut"), "{e}");
+}
