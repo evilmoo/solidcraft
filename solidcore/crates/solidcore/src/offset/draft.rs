@@ -2371,7 +2371,9 @@ mod tests {
 /// walls: each face of `b` not in `picked` that is a cylinder whose axis runs across the pull,
 /// tangent along shared edges to exactly two picked planes, with the surface it takes (a round
 /// cut in pieces on one cylinder, as a primitive cylinder's seam leaves it, counts as one: each
-/// piece reads the walls beside any of them, and all take the same cylinder). The new
+/// piece reads the walls beside any of them, and all take the same cylinder), or a cylinder
+/// tangent to one picked plane and one plane that stays (a rounded corner), which keeps its
+/// radius and moves to stay tangent to both. The new
 /// cylinder keeps the old one's axis direction and is tangent to both walls' drafted planes
 /// (`drafted[i]` is `picked[i]`'s), and its tip (its farthest point along the pull, away from the
 /// walls) keeps its height: with the axis origin moved by x along the tip direction e1 and y
@@ -2489,11 +2491,30 @@ pub fn full_round_followers(
             );
             walls.push(((centre - a0).dot(pull), no, nn));
         }
-        let [(s1, o1, n1), (s2, o2, n2)] = walls[..] else {
-            continue;
+        // A round tangent to one drafted wall and to a face that stays (a sketch's rounded
+        // corner beside a face across the pull) keeps its radius and stays tangent to both.
+        let mut fixed: Vec<(Point3, Vec3)> = Vec::new();
+        for &g in b.face_list() {
+            if picked.contains(&g) || round.contains(&g) {
+                continue;
+            }
+            let Some((o, n)) = b.face(g)?.surface.as_ref().and_then(plane_of) else {
+                continue;
+            };
+            if n.dot(axis).abs() > AXIS_ALONG_PULL
+                || ((a0 - o).dot(n).abs() - radius).abs() > 1e-7 * radius.max(1.0)
+                || !face_edges(b, g)?.iter().any(|e| edges.contains(e))
+            {
+                continue;
+            }
+            fixed.push((o, n));
+        }
+        let (e1, (o1, n1), (o2, n2), keep_radius) = match (&walls[..], &fixed[..]) {
+            // the tip faces away from the walls
+            ([(s1, o1, n1), (s2, o2, n2)], _) => (if s1 + s2 < 0.0 { pull } else { pull * -1.0 }, (*o1, *n1), (*o2, *n2), false),
+            ([(_, o1, n1)], [(o2, n2)]) => (pull, (*o1, *n1), (*o2, *n2), true),
+            _ => continue,
         };
-        // the tip faces away from the walls
-        let e1 = if s1 + s2 < 0.0 { pull } else { pull * -1.0 };
         let e2 = axis.cross(e1);
         let row = |o: Point3, n: Vec3| {
             let n = if (a0 - o).dot(n) > 0.0 { n * -1.0 } else { n };
@@ -2501,7 +2522,8 @@ pub fn full_round_followers(
         };
         let (r1, b1) = row(o1, n1);
         let (r2, b2) = row(o2, n2);
-        let m = [r1, r2, [1.0, 0.0, 1.0]];
+        // the third condition: the tip keeps its height, or (a corner) the radius stays
+        let m = [r1, r2, if keep_radius { [0.0, 0.0, 1.0] } else { [1.0, 0.0, 1.0] }];
         let rhs = [b1, b2, radius];
         let det3 = |m: &[[f64; 3]; 3]| {
             m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
@@ -2523,9 +2545,13 @@ pub fn full_round_followers(
         if !(grown_radius > 0.0 && grown_radius.is_finite()) {
             continue;
         }
-        let mut grown = match own.create_offset_surface(k, grown_radius - radius, 1e-9)? {
-            Some(s) => s,
-            None => continue,
+        let mut grown = if keep_radius {
+            own.copy(k)?
+        } else {
+            match own.create_offset_surface(k, grown_radius - radius, 1e-9)? {
+                Some(s) => s,
+                None => continue,
+            }
         };
         // an offset along normals that face the axis shrinks it instead: the other way
         if let Some(AnalyticSupport::Cylinder { radius: got, .. }) = AnalyticSupport::of(&grown) {

@@ -686,3 +686,57 @@ fn round_ends_that_followed_a_smaller_draft_are_refused_as_already_tilted() {
     let e = s.execute("solid.parting_draft", &json!({"plane": "YZ", "angle": "3 deg"})).expect_err("refused").to_string();
     assert!(e.contains("already lean away, but by less than the angle") && !e.contains("can't follow") && !e.contains("no walls"), "{e}");
 }
+
+/// A plate drawn as one sketch, `outline` (closed line points, with an arc from `arc[0]` to
+/// `arc[1]` about `arc[2]` counter-clockwise after the first lines), extruded 10 from XY.
+fn plate_with_arc(lines_before: Value, arc: [[f64; 2]; 3], lines_after: Value) -> Session {
+    let mut s = Session::default();
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Outline"}));
+    run(&mut s, "sketch.line", json!({"points": lines_before}));
+    run(&mut s, "sketch.arc.center_point", json!({"center": arc[2], "start": arc[0], "end": arc[1]}));
+    run(&mut s, "sketch.line", json!({"points": lines_after}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.extrude", json!({"distance": 10, "name": "Plate", "operation": "new"}));
+    s
+}
+
+/// A pad whose corners are rounded in its sketch, parted on XZ: each corner is tangent to a
+/// drafted side and to an end that stays, so it follows the side with its radius kept (Leo's
+/// E-1). The corners stay radius-5 cylinders and are listed as followed.
+#[cfg(feature = "full_round_follow")]
+#[test]
+fn corners_rounded_in_the_sketch_follow_the_drafted_sides() {
+    let mut s = Session::default();
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "PadSketch"}));
+    run(&mut s, "sketch.rectangle.rounded", json!({"p0": [-30, -20], "p1": [30, 20], "radius": 5}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.extrude", json!({"distance": 10, "name": "Pad", "operation": "new"}));
+    let (before, ..) = measure(&mut s);
+    let r = run(&mut s, "solid.parting_draft", json!({"plane": "XZ", "angle": 1.5}));
+    assert_eq!(listed(&r, "followed").len(), 4, "{r}");
+    let (v, ..) = measure(&mut s);
+    assert!(v > before, "Enlarge adds material: {before} -> {v}");
+    let (radii, _) = rounds(&mut s, "Pad");
+    assert!(radii.len() == 4 && radii.iter().all(|r| (r - 5.0).abs() < 1e-9), "the corners keep their radius: {radii:?}");
+}
+
+/// An arc tangent to one side that meets the top at an angle, parted on YZ beside it: every
+/// normal on the arc leans away from the plane by at least 11.5°, so it already has the draft
+/// and is kept (Leo's E-2; the kernel's whole-circle bound had it as an undercut).
+#[test]
+fn an_arc_that_already_leans_away_is_kept_not_an_undercut() {
+    let top = 24.494_897_427_831_78; // √(25² − 5²)
+    let mut s = plate_with_arc(json!([[-20, top], [-20, -20], [20, -20], [20, 0]]), [[20.0, 0.0], [0.0, top], [-5.0, 0.0]], json!([[0, top], [-20, top]]));
+    let r = run(&mut s, "solid.parting_draft", json!({"plane": {"origin": [-5, 0, 0], "normal": [1, 0, 0]}, "angle": 1.5}));
+    assert!(listed(&r, "kept_taper").iter().any(|n| n.contains(":a")), "the arc keeps its taper: {r}");
+}
+
+/// A quarter round whose axis lies in the parting plane is left alone, so with Enlarge the wall
+/// it meets on the other side grows away from it and leaves a step: the refusal names the round
+/// and suggests Shrink (Leo's E-3).
+#[test]
+fn a_step_at_the_parting_line_names_the_round_and_suggests_shrink() {
+    let mut s = plate_with_arc(json!([[-20, 20], [-20, -20], [20, -20], [20, 0]]), [[20.0, 0.0], [0.0, 20.0], [0.0, 0.0]], json!([[0, 20], [-20, 20]]));
+    let e = s.execute("solid.parting_draft", &json!({"plane": "XZ", "angle": 1.5})).expect_err("refused").to_string();
+    assert!(e.contains("step") && e.contains("left alone") && e.contains("try Shrink"), "{e}");
+}

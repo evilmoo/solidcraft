@@ -94,9 +94,10 @@ pub fn role(surface: Option<FaceSurface>, n: Vec3, plane: &Plane, on_plane: f64)
     }
 }
 
-/// (POC, `full_round_follow`) Whether face `k` of `b` is a full-round end: a cylinder whose axis
-/// runs across the pull, off the parting plane, with two of the body's walls (planes along the
-/// pull) tangent to it, from exact surfaces.
+/// (POC, `full_round_follow`) Whether face `k` of `b` follows the drafted walls: a cylinder whose
+/// axis runs across the pull, off the parting plane, tangent to two of the body's walls (planes
+/// along the pull: a full-round end), or to one wall and another plane (a rounded corner, which
+/// keeps its radius), from exact surfaces.
 #[cfg(feature = "full_round_follow")]
 fn full_round_end(b: &kernel::Body, k: usize, n: Vec3, plane: &Plane, on_plane: f64) -> bool {
     let Some(FaceSurface::Cylinder { origin, axis, radius }) = kernel::face_surface(b, k) else { return false };
@@ -104,8 +105,8 @@ fn full_round_end(b: &kernel::Body, k: usize, n: Vec3, plane: &Plane, on_plane: 
     if axis.dot(n).abs() >= SQUARE {
         return false;
     }
-    let tangent = (0..b.face_count())
-        .filter(|&j| j != k && role(kernel::face_surface(b, j), n, plane, on_plane) == Role::Wall)
+    let tangent: Vec<usize> = (0..b.face_count())
+        .filter(|&j| j != k)
         .filter(|&j| match kernel::face_surface(b, j) {
             Some(FaceSurface::Plane { normal, point }) => {
                 let normal = Vec3::from(normal);
@@ -113,8 +114,37 @@ fn full_round_end(b: &kernel::Body, k: usize, n: Vec3, plane: &Plane, on_plane: 
             }
             _ => false,
         })
-        .count();
-    tangent >= 2
+        .collect();
+    let walls = tangent.iter().filter(|&&j| role(kernel::face_surface(b, j), n, plane, on_plane) == Role::Wall).count();
+    // two walls (a full-round end), or one wall and a plane that stays (a rounded corner)
+    walls >= 2 || (walls == 1 && tangent.len() >= 2)
+}
+
+/// The exact range of angles between `p` and the normals of face `k` of `b`, when it is a
+/// cylinder whose axis runs across `p`: the kernel's bound for a cylinder is taken over a ball
+/// round the whole face and reaches past an arc's own normals (an arc tangent to one wall is
+/// bounded as if it were the whole circle). On such a cylinder the point nearest a far point
+/// straight out along `p` (or against it), at the station of a point on the face, is where the
+/// face's normal comes nearest that direction (exact closest points), so those two normals
+/// bound the face's. Other faces: the kernel's bound.
+fn normal_range(b: &kernel::Body, k: usize, p: Vec3) -> Result<Option<[f64; 2]>> {
+    if let Some(FaceSurface::Cylinder { origin, axis, radius }) = kernel::face_surface(b, k) {
+        let axis = Vec3::from(axis);
+        let across = p - axis * p.dot(axis);
+        let len = across.len();
+        if axis.dot(p).abs() < SQUARE && len > 0.0 {
+            if let Some((at, _)) = normal_near(b, k, origin) {
+                let station = origin + axis * (at - origin).dot(axis);
+                let far = (radius + b.size()) * 1e3 / len;
+                let toward = normal_near(b, k, station + across * far).map(|(_, n)| n.dot(p).clamp(-1.0, 1.0).acos());
+                let against = normal_near(b, k, station - across * far).map(|(_, n)| n.dot(p).clamp(-1.0, 1.0).acos());
+                if let (Some(x), Some(y)) = (toward, against) {
+                    return Ok(Some([x.min(y), x.max(y)]));
+                }
+            }
+        }
+    }
+    Ok(b.face_normal_angle_interval(k, p)?)
 }
 
 /// Why a face is refused, the worst first.
@@ -274,7 +304,7 @@ fn refused_on_side(b: &kernel::Body, n: Vec3, side: f64, plane: &Plane, on_plane
         if full_round_end(b, k, n, plane, on_plane) {
             continue;
         }
-        let why = match b.face_normal_angle_interval(k, p)? {
+        let why = match normal_range(b, k, p)? {
             Some([_, hi]) if hi <= std::f64::consts::FRAC_PI_2 - angle + DRAFT_SLACK => continue,
             Some([_, hi]) if rides_drafted_planes(b, k, p, angle, Some(hi)) => continue,
             None if rides_drafted_planes(b, k, p, angle, None) => continue,
@@ -800,7 +830,21 @@ pub(crate) fn evaluate(
     let joined = Traced::step(joined, &[&pos.drafted, &neg.drafted]).with_pieces(pieces);
     // The sides must meet on one outline: a new face in the parting plane is a step.
     if faces_in(&joined.body, &pl, on_plane) > faces_in(&mb.body, &pl, on_plane) {
-        return Err(DocError::Invalid("the two sides don't meet on the same outline at the parting line: the draft would leave a step".into()));
+        // Faces left alone at the parting line (natural draft) don't move, while the walls they
+        // meet on the other side do: name them, and what to try.
+        let names = crate::naming::face_names(&mb);
+        let still: Vec<String> =
+            done.iter().filter(|(_, d)| **d == Done::NaturalDraft).map(|(&k, _)| short_name(&names.get(k).cloned().unwrap_or_else(|| format!("face {k}")))).collect();
+        let at = if still.is_empty() {
+            String::new()
+        } else {
+            format!(", where {} (left alone: axis in the parting plane) meets a wall drafted on the other side", still.join(", "))
+        };
+        let try_this = match method {
+            PartingMethod::Enlarge => "try Shrink, which keeps the walls' size at the parting line, or move the parting plane",
+            PartingMethod::Shrink => "move the parting plane",
+        };
+        return Err(DocError::Invalid(format!("the two sides don't meet on the same outline at the parting line: the draft would leave a step{at}. {try_this}")));
     }
     if let Some(slot) = st.bodies.get_mut(i) {
         *slot = mb.remade(joined);
