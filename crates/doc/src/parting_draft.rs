@@ -623,6 +623,31 @@ fn done_on_side(b: &kernel::Body, n: Vec3, side: f64, plane: &Plane, on_plane: f
         .collect()
 }
 
+/// The faces kept with their taper in `done` (faces of `mb`), for naming in a refusal: a few
+/// short names and the features that made them ("F4:side:l2 from LongWalls").
+fn kept_names(doc: &Document, mb: &ModelBody, done: &BTreeMap<usize, Done>) -> String {
+    let names = crate::naming::face_names(mb);
+    let kept: Vec<&String> = done.iter().filter(|(_, d)| **d == Done::KeptTaper).filter_map(|(&k, _)| names.get(k)).collect();
+    let shown: Vec<String> = kept.iter().take(3).map(|n| short_name(n)).collect();
+    let mut features: Vec<String> = Vec::new();
+    for n in &kept {
+        let id: Option<u64> = n.strip_prefix('F').and_then(|r| r.split(|c: char| !c.is_ascii_digit()).next()).and_then(|d| d.parse().ok());
+        if let Some(f) = id.and_then(|id| doc.features.iter().find(|f| f.id == id)) {
+            if !features.contains(&f.name) {
+                features.push(f.name.clone());
+            }
+        }
+    }
+    let more = if kept.len() > 3 { ", …" } else { "" };
+    if shown.is_empty() {
+        String::new()
+    } else if features.is_empty() {
+        format!("{}{more}", shown.join(", "))
+    } else {
+        format!("{}{more} from {}", shown.join(", "), features.join(", "))
+    }
+}
+
 /// The report for faces `done` of `mb` (faces of the body before the feature).
 fn report(mb: &ModelBody, done: &BTreeMap<usize, Done>) -> PartingDraftReport {
     let names = crate::naming::face_names(mb);
@@ -780,7 +805,7 @@ fn half(input: &Traced, plane: &Plane, positive: bool) -> Result<Option<Traced>>
 /// The kernel's refusal to draft `which`, in the user's words where we know the cause: with
 /// Shrink, a wall that closes to nothing is an angle too steep for the body; a result that fails
 /// its check is that or the kernel's draft about the parting plane failing, so both are named.
-fn refusal(e: kernel::KernelError, method: PartingMethod, which: &str, rounds: &str) -> DocError {
+fn refusal(e: kernel::KernelError, method: PartingMethod, which: &str, rounds: &str, kept: &str) -> DocError {
     // Only the symptom of a wall narrowed to nothing: the result fails a check its input passed.
     // Any other refusal is the kernel's own, passed on as it is.
     let why = e.to_string();
@@ -828,8 +853,9 @@ fn refusal(e: kernel::KernelError, method: PartingMethod, which: &str, rounds: &
     // flush with a drafted edge below it) would need a new ledge the kernel doesn't make
     // (Leo's K-7); Shrink, which doesn't grow the parting line, builds.
     if method == PartingMethod::Enlarge && why.contains("the edge would vanish") {
+        let beside = if kept.is_empty() { "a face kept as it is beside it".to_string() } else { format!("a face kept with its taper beside it ({kept})") };
         return DocError::Invalid(format!(
-            "can't draft {which} with Enlarge: a drafted face would grow past a face kept as it is beside it (a wall tapered in its sketch, flush with a drafted edge?), and that needs a ledge the draft doesn't make. Try Shrink, or set the tapered wall back from the edge"
+            "can't draft {which} with Enlarge: a drafted face would grow past {beside}, which needs a ledge the draft doesn't make. Try Shrink, or set the tapered wall back from the edge"
         ));
     }
     if method == PartingMethod::Enlarge && (why.contains("gap in its offset's loops") || why.contains("is not a manifold solid")) {
@@ -922,14 +948,14 @@ pub(crate) fn evaluate(
         let more = if all.len() > 3 { ", …" } else { "" };
         if features.is_empty() { format!("{}{more}", shown.join(", ")) } else { format!("{}{more} from {}", shown.join(", "), features.join(", ")) }
     };
-    let draft_side = |cut: Traced, side: f64, which: &str| -> Result<Side> {
+    let draft_side = |cut: Traced, side: f64, which: &str, kept: &str| -> Result<Side> {
         let mut walls = faces_with(&cut.body, n, &pl, on_plane, Role::Wall);
         // A cone about the pull that already leans away by the angle keeps its taper.
         walls.retain(|&k| !has_draft(&cut.body, k, n * side, a));
         if walls.is_empty() {
             return Ok(Side { drafted: cut.clone(), cut, did_draft: false });
         }
-        let drafted = kernel::draft_faces(&cut.body, &walls, &neutral(side), n * side, a).map_err(|e| refusal(e, method, which, &rounds))?;
+        let drafted = kernel::draft_faces(&cut.body, &walls, &neutral(side), n * side, a).map_err(|e| refusal(e, method, which, &rounds, kept))?;
         Ok(Side { drafted: Traced::step(drafted, &[&cut]), cut, did_draft: true })
     };
     let input = mb.traced();
@@ -944,7 +970,8 @@ pub(crate) fn evaluate(
         let done: BTreeMap<usize, Done> = done_on_side(&input.body, n, side, &pl, on_plane, a).into_iter().collect();
         let faces = report(&mb, &done);
         // Nothing is cut, so every wall keeps its name.
-        let made = draft_side(input, side, "the walls")?;
+        let kept = kept_names(doc, &mb, &done);
+        let made = draft_side(input, side, "the walls", &kept)?;
         st.parting_drafts.insert(f.id, faces);
         if let Some(slot) = st.bodies.get_mut(i) {
             *slot = mb.remade(made.drafted);
@@ -982,8 +1009,9 @@ pub(crate) fn evaluate(
         }
     }
     st.parting_drafts.insert(f.id, report(&mb, &done));
-    let pos = draft_side(pos_cut, 1.0, "the walls on the pos side")?;
-    let neg = draft_side(neg_cut, -1.0, "the walls on the neg side")?;
+    let kept = kept_names(doc, &mb, &done);
+    let pos = draft_side(pos_cut, 1.0, "the walls on the pos side", &kept)?;
+    let neg = draft_side(neg_cut, -1.0, "the walls on the neg side", &kept)?;
     // The faces the plane cuts: those with a piece on each side. Only their pieces get side tags
     // (`#[F<n>:split:pos]`); a wall on one side is only tilted and keeps its name.
     let crossing: BTreeSet<usize> = pos.input_faces().intersection(&neg.input_faces()).copied().collect();

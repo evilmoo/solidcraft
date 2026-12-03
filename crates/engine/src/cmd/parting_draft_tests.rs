@@ -960,7 +960,7 @@ fn enlarge_past_a_flush_tapered_wall_suggests_shrink() {
     run(&mut s, "solid.extrude", json!({"distance": 60, "direction": "symmetric", "operation": "join", "targets": ["Plate"], "name": "Wall"}));
     if let Err(e) = s.execute("solid.parting_draft", &json!({"plane": "XY", "angle": 1.5})) {
         let e = e.to_string();
-        assert!(e.contains("Try Shrink") && !e.contains("offset_executive"), "{e}");
+        assert!(e.contains("Try Shrink") && e.contains("from Wall") && !e.contains("offset_executive"), "{e}");
     }
     run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 1.5, "method": "shrink"}));
 }
