@@ -757,7 +757,7 @@ fn an_arc_tangent_to_one_wall_is_not_an_undercut() {
 fn a_step_at_the_parting_line_names_the_round_and_suggests_shrink() {
     let mut s = plate_with_arc(json!([[-20, 20], [-20, -20], [20, -20], [20, 0]]), [[20.0, 0.0], [0.0, 20.0], [0.0, 0.0]], json!([[0, 20], [-20, 20]]));
     let e = s.execute("solid.parting_draft", &json!({"plane": "XZ", "angle": 1.5})).expect_err("refused").to_string();
-    assert!(e.contains("step") && e.contains("left alone") && e.contains("try Shrink"), "{e}");
+    assert!(e.contains("step") && e.contains("left alone") && e.contains("Try Shrink"), "{e}");
 }
 
 /// A short boss on a flange 0.66 mm from a taller housing, flat back: Enlarge grows both by the
@@ -888,3 +888,4 @@ fn a_side_within_the_threshold_of_square_is_refused_with_what_to_do() {
     let e = s.execute("solid.parting_draft", &json!({"plane": "XY", "angle": 1.5})).expect_err("refused").to_string();
     assert!(e.contains("within 0.01° of square") && e.contains("square them up") && !e.contains("undercut"), "{e}");
 }
+

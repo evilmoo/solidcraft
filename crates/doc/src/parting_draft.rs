@@ -774,6 +774,14 @@ fn refusal(e: kernel::KernelError, method: PartingMethod, which: &str) -> DocErr
     // Enlarge grows every wall to the outline at the taller side's far end, so a short feature's
     // walls grow by the whole body's height × tan(angle): beside a taller wall, the two can run
     // into each other (Leo's gearbox cover: a 5 mm boss 0.7 mm from the housing).
+    // Enlarge moves every wall; where the kernel can't close the moved walls' loops (A1 on YZ,
+    // an arc kept with its taper beside walls Enlarge grows), Shrink, which moves them less near
+    // the parting line, has built: say so rather than pass the trace on.
+    if method == PartingMethod::Enlarge && (why.contains("gap in its offset's loops") || why.contains("is not a manifold solid")) {
+        return DocError::Invalid(format!(
+            "can't draft {which} with Enlarge: the kernel can't close the drafted walls around the faces kept beside them. Try Shrink"
+        ));
+    }
     if method == PartingMethod::Enlarge && (why.contains("loops cross") || why.contains("crossing_loops")) {
         return DocError::Invalid(format!(
             "can't draft {which} with Enlarge: grown walls run into each other. Enlarge grows every wall by the taller side's height × tan(angle), so a short feature close to a taller wall (a boss beside a housing) can meet it. Use Shrink, or leave more room between them"
@@ -957,8 +965,8 @@ pub(crate) fn evaluate(
             format!(", where {} (left alone: axis in the parting plane) meets a wall drafted on the other side", still.join(", "))
         };
         let try_this = match method {
-            PartingMethod::Enlarge => "try Shrink, which keeps the walls' size at the parting line, or move the parting plane",
-            PartingMethod::Shrink => "move the parting plane",
+            PartingMethod::Enlarge => "Try Shrink, which keeps the walls' size at the parting line, or move the parting plane",
+            PartingMethod::Shrink => "Move the parting plane",
         };
         return Err(DocError::Invalid(format!("the two sides don't meet on the same outline at the parting line: the draft would leave a step{at}. {try_this}")));
     }
