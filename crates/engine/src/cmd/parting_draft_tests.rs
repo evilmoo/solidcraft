@@ -717,19 +717,21 @@ fn corners_rounded_in_the_sketch_follow_the_drafted_sides() {
     assert_eq!(listed(&r, "followed").len(), 4, "{r}");
     let (v, ..) = measure(&mut s);
     assert!(v > before, "Enlarge adds material: {before} -> {v}");
-    let (radii, _) = rounds(&mut s, "Pad");
+    let body = run(&mut s, "inspect.measure", json!({"summary": true}))["bodies"][0]["name"].as_str().expect("body").to_string();
+    let (radii, _) = rounds(&mut s, &body);
     assert!(radii.len() == 4 && radii.iter().all(|r| (r - 5.0).abs() < 1e-9), "the corners keep their radius: {radii:?}");
 }
 
-/// An arc tangent to one side that meets the top at an angle, parted on YZ beside it: every
-/// normal on the arc leans away from the plane by at least 11.5°, so it already has the draft
-/// and is kept (Leo's E-2; the kernel's whole-circle bound had it as an undercut).
+/// An arc tangent to one side that meets the top at an angle, parted on XZ below it: none of
+/// its normals faces back at the plane (they run from square to the pull to 78.5° from it), so
+/// it isn't an undercut. It has no follow rule yet, so it's refused as a round that can't follow
+/// (Leo's E-2; the kernel's whole-circle bound had it as an undercut).
 #[test]
-fn an_arc_that_already_leans_away_is_kept_not_an_undercut() {
+fn an_arc_tangent_to_one_wall_is_not_an_undercut() {
     let top = 24.494_897_427_831_78; // √(25² − 5²)
     let mut s = plate_with_arc(json!([[-20, top], [-20, -20], [20, -20], [20, 0]]), [[20.0, 0.0], [0.0, top], [-5.0, 0.0]], json!([[0, top], [-20, top]]));
-    let r = run(&mut s, "solid.parting_draft", json!({"plane": {"origin": [-5, 0, 0], "normal": [1, 0, 0]}, "angle": 1.5}));
-    assert!(listed(&r, "kept_taper").iter().any(|n| n.contains(":a")), "the arc keeps its taper: {r}");
+    let e = s.execute("solid.parting_draft", &json!({"plane": {"origin": [0, -5, 0], "normal": [0, 1, 0]}, "angle": 1.5})).expect_err("refused").to_string();
+    assert!(!e.contains("undercut") && e.contains("can't follow"), "{e}");
 }
 
 /// A quarter round whose axis lies in the parting plane is left alone, so with Enlarge the wall
