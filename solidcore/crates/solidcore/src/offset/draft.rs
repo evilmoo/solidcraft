@@ -682,7 +682,12 @@ impl Cone {
         let surface = match support.build(k, form.copy()) {
             // (SolidCraft #12626 POC) a sketch arc a solver left 1e-11 off its circle: the cone
             // agrees with its form to well within the tolerance, though not to rounding
-            Err(e) if e.to_string().contains("not its NURBS form's parametrisation") => support.build_within(k, form, 1e-8)?,
+            Err(e)
+                if e.to_string()
+                    .contains("not its NURBS form's parametrisation") =>
+            {
+                support.build_within(k, form, 1e-8)?
+            }
             other => other?,
         };
         #[cfg(not(feature = "poc_lenient_cone"))]
@@ -2434,7 +2439,11 @@ pub fn full_round_followers(
             };
             let bx = crate::query::api_queries::face_bounding_box(k, b, p, true)?;
             let (lo, hi) = (bx.min(), bx.max());
-            let centre = Vec3::new((lo.x + hi.x) / 2.0, (lo.y + hi.y) / 2.0, (lo.z + hi.z) / 2.0);
+            let centre = Vec3::new(
+                (lo.x + hi.x) / 2.0,
+                (lo.y + hi.y) / 2.0,
+                (lo.z + hi.z) / 2.0,
+            );
             walls.push(((centre - a0).dot(pull), no, nn));
         }
         let [(s1, o1, n1), (s2, o2, n2)] = walls[..] else {

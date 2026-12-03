@@ -2362,8 +2362,14 @@ impl AnalyticSupport {
                     for v in greville(&form, false)? {
                         let uv = Vec2::new(u, v);
                         let step_uv = surface.convert_uv_from_nurbs_to_step(k, uv)?;
-                        let d = (surface.evaluate_step_point(k, step_uv)? - form.evaluate_point(uv)?).length();
-                        worst = if d.is_nan() { f64::INFINITY } else { worst.max(d) };
+                        let d = (surface.evaluate_step_point(k, step_uv)?
+                            - form.evaluate_point(uv)?)
+                        .length();
+                        worst = if d.is_nan() {
+                            f64::INFINITY
+                        } else {
+                            worst.max(d)
+                        };
                     }
                 }
                 if worst <= tol {

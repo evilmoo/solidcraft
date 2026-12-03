@@ -865,7 +865,9 @@ pub fn draft(
         #[cfg(feature = "full_round_follow")]
         let (picked, surfaces) = {
             let (mut picked, mut surfaces) = (picked, surfaces);
-            match solidcore::offset::draft::full_round_followers(k, b, &picked, &surfaces, &the_draft) {
+            match solidcore::offset::draft::full_round_followers(
+                k, b, &picked, &surfaces, &the_draft,
+            ) {
                 Ok(more) => {
                     for (f, s) in more {
                         picked.push(f);

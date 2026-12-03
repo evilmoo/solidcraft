@@ -132,6 +132,11 @@ pub mod rational_rim;
 pub use solidcore::eval::ray_spline;
 #[doc(hidden)]
 pub use solidcore::eval::ray_tensor;
+/// (SolidCraft #12626 POC, `full_round_follow`) The full-round ends beside a draft's walls
+/// and the cylinders that keep them tangent to the drafted walls, for SolidCraft's own draft
+/// wrapper (`crates/smlib`), which reaches solidcore only through this crate.
+#[cfg(feature = "full_round_follow")]
+pub use solidcore::offset::draft::full_round_followers;
 pub mod record_check;
 pub mod round_face;
 pub mod ruled_strip;

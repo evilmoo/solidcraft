@@ -528,7 +528,7 @@ pub(crate) fn draft(
             let Ok(the_draft) = Draft::new(p3(neutral_origin), normal, along, angle) else {
                 return Ok(Err(Error::Argument));
             };
-            match answer(solidcore::offset::draft::full_round_followers(k, &w, &picked, &surfaces, &the_draft))? {
+            match answer(solidcore_ops::full_round_followers(k, &w, &picked, &surfaces, &the_draft))? {
                 Some(more) => {
                     for (f, s) in more {
                         picked.push(f);

@@ -5940,10 +5940,24 @@ mod full_round_follow {
         let region = Region2 {
             outer: Loop2 {
                 segs: vec![
-                    Seg2::Line { a: v(0.0, -6.0), b: v(9.0, -6.0) },
-                    Seg2::Arc { center: v(9.0, 0.0), radius: 6.0, start: -PI / 2.0, sweep: PI },
-                    Seg2::Line { a: v(9.0, 6.0), b: v(0.0, 6.0) },
-                    Seg2::Line { a: v(0.0, 6.0), b: v(0.0, -6.0) },
+                    Seg2::Line {
+                        a: v(0.0, -6.0),
+                        b: v(9.0, -6.0),
+                    },
+                    Seg2::Arc {
+                        center: v(9.0, 0.0),
+                        radius: 6.0,
+                        start: -PI / 2.0,
+                        sweep: PI,
+                    },
+                    Seg2::Line {
+                        a: v(9.0, 6.0),
+                        b: v(0.0, 6.0),
+                    },
+                    Seg2::Line {
+                        a: v(0.0, 6.0),
+                        b: v(0.0, -6.0),
+                    },
                 ],
             },
             holes: vec![],
@@ -5952,16 +5966,24 @@ mod full_round_follow {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "full_round_follow"), ignore = "needs `full_round_follow`: the tangent edge does not move otherwise")]
+    #[cfg_attr(
+        not(feature = "full_round_follow"),
+        ignore = "needs `full_round_follow`: the tangent edge does not move otherwise"
+    )]
     #[allow(clippy::disallowed_methods)] // the experiment's own surfaces
     fn a_full_round_end_follows_its_drafted_walls_keeping_its_tip() {
         all_fixes();
         let b = half_pad();
         let o = order(&b);
-        let walls: Vec<FaceId> = [[4.5, 6.0, 4.0], [4.5, -6.0, 4.0], [4.5, 0.0, 8.0], [4.5, 0.0, 0.0]]
-            .iter()
-            .map(|&p| o.faces[through(&b, &o, p)])
-            .collect();
+        let walls: Vec<FaceId> = [
+            [4.5, 6.0, 4.0],
+            [4.5, -6.0, 4.0],
+            [4.5, 0.0, 8.0],
+            [4.5, 0.0, 0.0],
+        ]
+        .iter()
+        .map(|&p| o.faces[through(&b, &o, p)])
+        .collect();
         let round = o.faces[through(&b, &o, [15.0, 0.0, 4.0])];
         let draft = Draft::new(Vec3::new(15.0, 0.0, 0.0), Vec3::X, Vec3::X, ONE).unwrap();
         let mut refusal = None;
@@ -5995,17 +6017,33 @@ mod full_round_follow {
     /// The same through the draft itself: the four walls picked, the round end found and given
     /// its new cylinder by the draft (`full_round_followers`), the same body.
     #[test]
-    #[cfg_attr(not(feature = "full_round_follow"), ignore = "needs `full_round_follow`")]
+    #[cfg_attr(
+        not(feature = "full_round_follow"),
+        ignore = "needs `full_round_follow`"
+    )]
     fn the_draft_finds_the_full_round_end_and_it_follows() {
         all_fixes();
         let b = half_pad();
         let o = order(&b);
-        let walls: Vec<usize> = [[4.5, 6.0, 4.0], [4.5, -6.0, 4.0], [4.5, 0.0, 8.0], [4.5, 0.0, 0.0]]
-            .iter()
-            .map(|&p| through(&b, &o, p))
-            .collect();
-        crate::offset::draft(&b, &o, &walls, [15.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 0.0, 0.0], ONE)
-            .unwrap();
+        let walls: Vec<usize> = [
+            [4.5, 6.0, 4.0],
+            [4.5, -6.0, 4.0],
+            [4.5, 0.0, 8.0],
+            [4.5, 0.0, 0.0],
+        ]
+        .iter()
+        .map(|&p| through(&b, &o, p))
+        .collect();
+        crate::offset::draft(
+            &b,
+            &o,
+            &walls,
+            [15.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            ONE,
+        )
+        .unwrap();
         let got = volume(&b);
         assert!(rel(got, DRAFTED) < 1e-9, "{got} vs {DRAFTED}");
         let report = b.check(crate::CheckLevel::All).unwrap();

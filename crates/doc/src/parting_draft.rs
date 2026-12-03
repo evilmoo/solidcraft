@@ -31,8 +31,8 @@
 //!   far end keeps its size; the shorter side's end comes out oversize. There is never a step.
 use std::collections::{BTreeMap, BTreeSet};
 
-use solidcore_record::{Plane, Vec3};
 use solidcraft_geom::prelude::*;
+use solidcraft_kernel::api::{Plane, Vec3};
 use solidcraft_kernel::history::{FaceOrigin, History};
 use solidcraft_kernel::{self as kernel, FaceSurface};
 
@@ -311,7 +311,9 @@ fn refusal_message(doc: &Document, mb: &ModelBody, refused: &[(usize, Why)], ang
             ),
             Why::HoleAcross => (
                 if one { "is a hole or inside round across the pull" } else { "are holes or inside rounds across the pull" },
-                format!("holes across the pull are drilled, and inside rounds added, after the draft (draft before {features}, or suppress, draft, then add them)"),
+                format!(
+                    "holes across the pull are drilled, and inside rounds added, after the draft (draft before {features}, or suppress, draft, then add them)"
+                ),
             ),
             Why::DraftedLess => (
                 if one { "already leans away, but by less than the angle" } else { "already lean away, but by less than the angle" },
@@ -350,7 +352,7 @@ fn face_role(b: &kernel::Body, k: usize, n: Vec3, plane: &Plane, on_plane: f64) 
     let surface = kernel::face_surface(b, k);
     let r = role(surface, n, plane, on_plane);
     #[cfg(feature = "full_round_follow")]
-    if r == Role::Refuse && surface.is_none() && b.face_drafts_as_swept_wall(k, n, 1f64.to_radians()) {
+    if r == Role::Refuse && surface.is_none() && b.face_drafts_as_swept_wall(k, n) {
         return Role::Wall;
     }
     r
@@ -604,9 +606,7 @@ pub(crate) fn evaluate(
     let crossing: BTreeSet<usize> = pos.input_faces().intersection(&neg.input_faces()).copied().collect();
 
     if split {
-        let named = |k: usize, fallback: String| -> String {
-            f.body_names.get(k).filter(|n| !n.trim().is_empty()).cloned().unwrap_or(fallback)
-        };
+        let named = |k: usize, fallback: String| -> String { f.body_names.get(k).filter(|n| !n.trim().is_empty()).cloned().unwrap_or(fallback) };
         // The same tags as when joined, so turning Split on or off renames no face.
         let pos_pieces = pos.pieces(&crossing, "pos");
         let neg_pieces = neg.pieces(&crossing, "neg");
@@ -652,7 +652,9 @@ pub(crate) fn evaluate(
     // (POC pictures) with SOLIDCRAFT_PD_DEBUG_DIR set, the hidden steps stay as extra bodies.
     #[cfg(feature = "full_round_follow")]
     if std::env::var_os("SOLIDCRAFT_PD_DEBUG_DIR").is_some() {
-        for (name, step) in [("PD 1 pos cut", &pos.cut), ("PD 1 neg cut", &neg.cut), ("PD 2 pos drafted", &pos.drafted), ("PD 2 neg drafted", &neg.drafted)] {
+        for (name, step) in
+            [("PD 1 pos cut", &pos.cut), ("PD 1 neg cut", &neg.cut), ("PD 2 pos drafted", &pos.drafted), ("PD 2 neg drafted", &neg.drafted)]
+        {
             st.bodies.push(ModelBody::traced_new(name.to_string(), step.clone(), f.id));
         }
     }

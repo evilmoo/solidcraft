@@ -863,10 +863,20 @@ impl OffsetExecutive {
             // the body built is still checked against its input's check.
             #[cfg(feature = "poc_reach_fallback")]
             let found = match found {
-                Err(e) if matches!(e.offset_failure(), Some(OffsetFailure::ReachUncertified { .. })) => {
+                Err(e)
+                    if matches!(
+                        e.offset_failure(),
+                        Some(OffsetFailure::ReachUncertified { .. })
+                    ) =>
+                {
                     let margin = 5.0 * self.offset_distance.abs();
                     poc_debug::note(&format!("fallback face {face:?}: margin {margin}"));
-                    Ok(Some(super::reach::LocalReach { reach: margin, shift: 0.0, apart: Vec::new(), crossing: Vec::new() }))
+                    Ok(Some(super::reach::LocalReach {
+                        reach: margin,
+                        shift: 0.0,
+                        apart: Vec::new(),
+                        crossing: Vec::new(),
+                    }))
                 }
                 other => other,
             };
@@ -7212,14 +7222,20 @@ pub(crate) mod poc_debug {
 
     pub(crate) fn note(line: &str) {
         let Some(d) = dir() else { return };
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(d.join("notes.txt")) {
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(d.join("notes.txt"))
+        {
             let _ = writeln!(f, "{line}");
         }
     }
 
     pub(crate) fn extension(k: &Kernel, key: u64, margin: f64, s: &Surface) {
         let Some(d) = dir() else { return };
-        let Ok(domain) = s.natural_uv_domain_with_nurb(k) else { return };
+        let Ok(domain) = s.natural_uv_domain_with_nurb(k) else {
+            return;
+        };
         let (lo, hi) = (domain.min(), domain.max());
         if !(lo.x.is_finite() && lo.y.is_finite() && hi.x.is_finite() && hi.y.is_finite()) {
             return;
@@ -7228,15 +7244,26 @@ pub(crate) mod poc_debug {
         let mut obj = String::new();
         for i in 0..=n {
             for j in 0..=n {
-                let uv = Point2::new(lo.x + (hi.x - lo.x) * i as f64 / n as f64, lo.y + (hi.y - lo.y) * j as f64 / n as f64);
-                let Ok(p) = s.evaluate_point(k, uv) else { return };
+                let uv = Point2::new(
+                    lo.x + (hi.x - lo.x) * i as f64 / n as f64,
+                    lo.y + (hi.y - lo.y) * j as f64 / n as f64,
+                );
+                let Ok(p) = s.evaluate_point(k, uv) else {
+                    return;
+                };
                 obj.push_str(&format!("v {} {} {}\n", p.x, p.y, p.z));
             }
         }
         let at = |i: usize, j: usize| i * (n + 1) + j + 1;
         for i in 0..n {
             for j in 0..n {
-                obj.push_str(&format!("f {} {} {} {}\n", at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)));
+                obj.push_str(&format!(
+                    "f {} {} {} {}\n",
+                    at(i, j),
+                    at(i + 1, j),
+                    at(i + 1, j + 1),
+                    at(i, j + 1)
+                ));
             }
         }
         let c = COUNT.fetch_add(1, Ordering::Relaxed);

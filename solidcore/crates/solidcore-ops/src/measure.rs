@@ -2345,7 +2345,12 @@ impl Body {
     /// # Errors
     /// [`Error::Argument`] for an index past the faces; the errors of the session.
     #[cfg(feature = "full_round_follow")]
-    pub fn face_drafts_as_swept_wall(&self, order: &Order, face: usize, pull: [f64; 3], angle: f64) -> Result<bool> {
+    pub fn face_drafts_as_swept_wall(
+        &self,
+        order: &Order,
+        face: usize,
+        pull: [f64; 3],
+    ) -> Result<bool> {
         let f = order::face(order, face)?;
         let p = point(pull)?;
         read_body("face_drafts_as_swept_wall", self, |k, b| {
@@ -2356,7 +2361,6 @@ impl Body {
             let p = p * (1.0 / len);
             // only whether the face is swept along the pull: a neutral plane just below the
             // face and an angle too small to fold any wall
-            let _ = angle;
             let bx = solidcore::query::api_queries::face_bounding_box(k, b, f, true)?;
             let (lo, hi) = (bx.min(), bx.max());
             let below = lo - p * (1.0 + (hi - lo).length());

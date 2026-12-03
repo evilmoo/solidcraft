@@ -31,7 +31,12 @@ fn faces(s: &mut Session, body: &str) -> Vec<(String, Option<f64>, f64, f64)> {
         .iter()
         .map(|f| {
             let z = f["point"].as_array().or(f["centroid"].as_array()).and_then(|p| p.get(2)).and_then(Value::as_f64).unwrap_or(f64::NAN);
-            (f["name"].as_str().unwrap_or("").to_string(), f["plane_normal"].as_array().and_then(|n| n.get(2)).and_then(Value::as_f64), z, f["area"].as_f64().unwrap_or(0.0))
+            (
+                f["name"].as_str().unwrap_or("").to_string(),
+                f["plane_normal"].as_array().and_then(|n| n.get(2)).and_then(Value::as_f64),
+                z,
+                f["area"].as_f64().unwrap_or(0.0),
+            )
         })
         .collect()
 }
@@ -285,7 +290,11 @@ fn editing_the_angle_rebuilds_the_feature_in_place() {
     let mut s = block(-15.0, 15.0);
     run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 3, "method": "shrink"}));
     let id = last_feature(&s);
-    run(&mut s, "timeline.redefine", json!({"feature": id, "command": "solid.parting_draft", "params": {"plane": "XY", "angle": 5, "method": "shrink"}}));
+    run(
+        &mut s,
+        "timeline.redefine",
+        json!({"feature": id, "command": "solid.parting_draft", "params": {"plane": "XY", "angle": 5, "method": "shrink"}}),
+    );
     let (v, ..) = measure(&mut s);
     let want = 2.0 * integrate(|h| section(-h * k), 0.0, 15.0);
     assert!((v - want).abs() < 1e-3, "{v} against {want}");
@@ -339,13 +348,17 @@ fn bad_parameters_are_refused() {
 fn a_pads_full_round_ends_follow_their_drafted_flats() {
     let mut s = Session::default();
     run(&mut s, "sketch.create", json!({"plane": "XY", "name": "PadSketch"}));
-    run(&mut s, "sketch.draw.dimensioned", json!({"command": "sketch.slot.overall", "params": {"p0": [-15, 0], "p1": [15, 0], "width": 12}, "dimensions": {"length": "30 mm", "width": "12 mm"}}));
+    run(
+        &mut s,
+        "sketch.draw.dimensioned",
+        json!({"command": "sketch.slot.overall", "params": {"p0": [-15, 0], "p1": [15, 0], "width": 12}, "dimensions": {"length": "30 mm", "width": "12 mm"}}),
+    );
     run(&mut s, "sketch.finish", json!({}));
     run(&mut s, "solid.extrude", json!({"distance": "8 mm", "name": "Pad", "operation": "new"}));
     run(&mut s, "solid.parting_draft", json!({"plane": "YZ", "angle": "1 deg"}));
     let (v, lo, hi, bodies) = measure(&mut s);
     assert_eq!(bodies, 1);
-    assert!((v - 2.0 * 1396.315_515_893_506_7).abs() < 1e-6, "{v}");
+    assert!((v - 2.0 * 1_396.315_515_893_506_7).abs() < 1e-6, "{v}");
     // the tips kept: x stays ±15
     assert!((hi[0] - 15.0).abs() < 1e-9 && (lo[0] + 15.0).abs() < 1e-9, "{lo:?} {hi:?}");
 }
@@ -460,7 +473,11 @@ fn a_round_added_after_a_draft_is_left_alone() {
 fn a_second_parting_draft_leaves_full_round_ends_that_followed_the_first() {
     let mut s = Session::default();
     run(&mut s, "sketch.create", json!({"plane": "XY", "name": "PadSketch"}));
-    run(&mut s, "sketch.draw.dimensioned", json!({"command": "sketch.slot.overall", "params": {"p0": [-15, 0], "p1": [15, 0], "width": 12}, "dimensions": {"length": "30 mm", "width": "12 mm"}}));
+    run(
+        &mut s,
+        "sketch.draw.dimensioned",
+        json!({"command": "sketch.slot.overall", "params": {"p0": [-15, 0], "p1": [15, 0], "width": 12}, "dimensions": {"length": "30 mm", "width": "12 mm"}}),
+    );
     run(&mut s, "sketch.finish", json!({}));
     run(&mut s, "solid.extrude", json!({"distance": "8 mm", "name": "Pad", "operation": "new"}));
     run(&mut s, "solid.parting_draft", json!({"plane": "YZ", "angle": "1 deg"}));
