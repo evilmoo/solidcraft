@@ -625,6 +625,10 @@ fn the_reply_lists_natural_draft_and_kept_tapers() {
     assert_eq!(listed(&r, "drafted").len(), 2, "the two long sides: {r}");
     assert!(!listed(&r, "natural_draft").is_empty() && listed(&r, "natural_draft").iter().all(|n| n.starts_with("F2") || n.starts_with("F3")), "{r}");
     let mut s = drafted_block_with_a_new_hole();
+    let total = faces(&mut s, "Part").len();
     let r = run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 1}));
-    assert!(!listed(&r, "kept_taper").is_empty(), "the cones drafted before keep their taper: {r}");
+    // the sides and cones drafted before keep their taper, the new hole is drafted, the top and
+    // bottom are left alone
+    let (kept, drafted, alone) = (listed(&r, "kept_taper").len(), listed(&r, "drafted").len(), listed(&r, "left_alone").len());
+    assert!(drafted == 1 && alone == 2 && kept == total - 3, "{total} faces: {r}");
 }

@@ -60,11 +60,11 @@ pub struct PartingDraftFaces {
     pub drafted: Vec<String>,
     /// Full-round ends that moved with their drafted walls (a preview build only).
     pub followed: Vec<String>,
-    /// Wall cones that already had the angle's draft, kept as they were.
+    /// Faces that already had the angle's draft, kept as they were: tapered planes, cones
+    /// drafted before, domes, and rounds riding drafted planes.
     pub kept_taper: Vec<String>,
     /// Rounds cut through their axis by the parting plane, which have natural draft.
     pub natural_draft: Vec<String>,
-    /// Faces left as they were: planes across the pull, and faces that already lean away by the
-    /// angle (with the rounds that ride them).
+    /// Planes across the pull (tops, bottoms), left as they were.
     pub left_alone: Vec<String>,
 }

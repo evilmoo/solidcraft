@@ -380,12 +380,12 @@ pub struct PartingDraftReport {
     pub drafted: Vec<String>,
     /// (POC, `full_round_follow`) Full-round ends that moved with their drafted walls.
     pub followed: Vec<String>,
-    /// Wall cones that already had the angle's draft, kept as they were.
+    /// Faces that already had the angle's draft, kept as they were: tapered planes, cones
+    /// drafted before, domes, and rounds riding drafted planes.
     pub kept_taper: Vec<String>,
     /// Rounds cut through their axis by the parting plane, which have natural draft.
     pub natural_draft: Vec<String>,
-    /// Faces left as they were: planes across the pull (and in the parting plane), and faces
-    /// that already lean away by the angle (with the rounds that ride them).
+    /// Planes across the pull (tops, bottoms, faces in the parting plane), left as they were.
     pub left_alone: Vec<String>,
 }
 
@@ -412,7 +412,7 @@ fn follows(b: &kernel::Body, k: usize, n: Vec3, plane: &Plane, on_plane: f64) ->
 
 /// What the draft does with each face of `b`, one side (`side` +1 or −1 along `n`) that has
 /// passed [`refused_on_side`]: walls are drafted unless they already have the draft, and every
-/// face left over already has it.
+/// face left over already has it (kept with its taper).
 fn done_on_side(b: &kernel::Body, n: Vec3, side: f64, plane: &Plane, on_plane: f64, angle: f64) -> Vec<(usize, Done)> {
     (0..b.face_count())
         .map(|k| {
@@ -422,7 +422,9 @@ fn done_on_side(b: &kernel::Body, n: Vec3, side: f64, plane: &Plane, on_plane: f
                 Role::NaturalDraft => Done::NaturalDraft,
                 Role::Leave => Done::LeftAlone,
                 Role::Refuse if follows(b, k, n, plane, on_plane) => Done::Followed,
-                Role::Refuse => Done::LeftAlone,
+                // past the refusals: it already has the angle's draft (a tapered plane, a dome,
+                // a round riding drafted planes)
+                Role::Refuse => Done::KeptTaper,
             };
             (k, done)
         })
