@@ -663,7 +663,7 @@ fn round_ends_from_the_feature_that_made_the_body_get_advice_it_can_follow() {
     run(&mut s, "sketch.finish", json!({}));
     run(&mut s, "solid.extrude", json!({"distance": "8 mm", "name": "Pad", "operation": "new"}));
     let e = s.execute("solid.parting_draft", &json!({"plane": "YZ", "angle": "1 deg"})).expect_err("refused").to_string();
-    assert!(e.contains("Pad made the body") && e.contains("model those ends square") && !e.contains("draft before Pad"), "{e}");
+    assert!(e.contains("Pad made the body") && e.contains("draw those corners square") && !e.contains("draft before Pad"), "{e}");
 }
 
 /// Round ends that followed a 1° draft, under a second draft at 3°: they lean away, but by less
@@ -762,4 +762,30 @@ fn split_on_a_flat_back_plane_says_it_made_one_body() {
     let mut s = block(0.0, 10.0);
     let r = run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 1, "split": true}));
     assert!(r["warning"].as_str().is_some_and(|w| w.contains("one body")), "{r}");
+}
+
+/// A round added by Fillet along a top edge can't follow: the advice is to draft before the
+/// fillet, with no full-round tip, since it isn't one (Leo's W-1).
+#[test]
+fn a_top_edge_round_gets_no_full_round_tip() {
+    let mut s = block(0.0, 10.0);
+    run(&mut s, "solid.fillet", json!({"edges": [[20, 0, 10]], "radius": 2, "name": "TopRound"}));
+    let e = s.execute("solid.parting_draft", &json!({"plane": "XY", "angle": 1})).expect_err("refused").to_string();
+    assert!(e.contains("draft before TopRound") && !e.contains("full-round"), "{e}");
+}
+
+/// A side tapered in its sketch, less than the angle, in a design with no earlier draft: the
+/// advice doesn't offer to suppress a draft that isn't there (Leo's W-2).
+#[test]
+fn a_sketch_taper_gets_no_suppress_a_draft_advice() {
+    let mut s = Session::default();
+    run(&mut s, "sketch.create", json!({"plane": "XZ", "name": "Trapezoid"}));
+    // sides lean in 0.5° going up (x shrinks 10·tan 0.5° over the 10 mm height; the sketch's
+    // second axis is −Z)
+    let w = 20.0 - 10.0 * 0.5_f64.to_radians().tan();
+    run(&mut s, "sketch.line", json!({"points": [[-20, 0], [20, 0], [w, -10], [-w, -10], [-20, 0]]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.extrude", json!({"distance": 30, "direction": "symmetric", "name": "Wedge", "operation": "new"}));
+    let e = s.execute("solid.parting_draft", &json!({"plane": "XY", "angle": 1})).expect_err("refused").to_string();
+    assert!(e.contains("already lean") && !e.contains("suppress that draft"), "{e}");
 }

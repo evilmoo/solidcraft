@@ -342,6 +342,24 @@ fn degrees(a: f64) -> String {
     format!("{d}°")
 }
 
+/// Whether face `k` of `b` is shaped as a full-round end: a cylinder tangent to two planes on
+/// opposite sides of it (from exact surfaces), not a corner round between two faces at an angle.
+fn full_round_shape(b: &kernel::Body, k: usize) -> bool {
+    let Some(FaceSurface::Cylinder { origin, axis, radius }) = kernel::face_surface(b, k) else { return false };
+    let axis = Vec3::from(axis);
+    let normals: Vec<Vec3> = (0..b.face_count())
+        .filter(|&j| j != k)
+        .filter_map(|j| match kernel::face_surface(b, j) {
+            Some(FaceSurface::Plane { normal, point }) => {
+                let normal = Vec3::from(normal);
+                (normal.dot(axis).abs() < SQUARE && ((origin - point).dot(normal).abs() - radius).abs() < 1e-7 * radius.max(1.0)).then_some(normal)
+            }
+            _ => None,
+        })
+        .collect();
+    normals.iter().enumerate().any(|(i, a)| normals.iter().skip(i + 1).any(|b| a.dot(*b) < -1.0 + SQUARE))
+}
+
 /// The refusal for faces `refused` of `mb` (faces of the body before the feature), grouped by
 /// why and by the feature that made them, with a few short names and what to do.
 fn refusal_message(doc: &Document, mb: &ModelBody, refused: &[(usize, Why)], angle: f64) -> String {
@@ -377,6 +395,11 @@ fn refusal_message(doc: &Document, mb: &ModelBody, refused: &[(usize, Why)], ang
         let maker = by_feature.iter().find(|(.., made)| *made).map(|(f, ..)| f.as_str());
         let before = if later.is_empty() { String::new() } else { format!(" (draft before {later}, or suppress, draft, then add them)") };
         let one = faces.len() == 1;
+        // the full-round tip only where a face is shaped as one
+        let full_round = refused.iter().any(|&(k, w)| w == why && full_round_shape(&mb.body, k));
+        let tip = if full_round { "; a full-round end can be modeled square, drafted, then rounded" } else { "" };
+        // "suppress that draft" only where the design has an earlier draft to suppress
+        let drafted_before = doc.features.iter().any(|f| matches!(f.kind, crate::FeatureKind::Draft { .. } | crate::FeatureKind::PartingDraft { .. }));
         let (what, advice) = match why {
             Why::Undercut => (
                 if one { "leans back toward the parting plane (an undercut)" } else { "lean back toward the parting plane (undercuts)" },
@@ -396,9 +419,13 @@ fn refusal_message(doc: &Document, mb: &ModelBody, refused: &[(usize, Why)], ang
             ),
             Why::DraftedLess => (
                 if one { "already leans away, but by less than the angle" } else { "already lean away, but by less than the angle" },
-                format!(
-                    "drafting a face that's already tilted isn't supported yet: give it at least {deg} where it's made (an earlier draft, or its sketch), or suppress that draft and draft here"
-                ),
+                if drafted_before {
+                    format!(
+                        "drafting a face that's already tilted isn't supported yet: give it at least {deg} where it's made (an earlier draft, or its sketch), or suppress that draft and draft here"
+                    )
+                } else {
+                    format!("drafting a face that's already tilted isn't supported yet: give it at least {deg} where it's made (its sketch)")
+                },
             ),
             Why::TooLittle => (
                 if one {
@@ -407,10 +434,12 @@ fn refusal_message(doc: &Document, mb: &ModelBody, refused: &[(usize, Why)], ang
                     "have less than the draft angle and can't follow the drafted walls yet"
                 },
                 match maker {
-                    None => format!("rounds go after the draft{before}; a full-round end can be modeled square, drafted, then rounded"),
-                    Some(m) if later.is_empty() => format!("{m} made the body, so model those ends square there, draft, then round them"),
+                    None => format!("rounds go after the draft{before}{tip}"),
+                    Some(m) if later.is_empty() => {
+                        format!("{m} made the body, so draw those corners square there and round them with a fillet after the draft")
+                    }
                     Some(m) => format!(
-                        "rounds go after the draft{before}; those from {m}, which made the body, can be modeled square there, drafted, then rounded"
+                        "rounds go after the draft{before}; those from {m}, which made the body, can be drawn square there and rounded with a fillet after the draft"
                     ),
                 },
             ),
