@@ -308,9 +308,11 @@ fn degrees(a: f64) -> String {
 /// why and by the feature that made them, with a few short names and what to do.
 fn refusal_message(doc: &Document, mb: &ModelBody, refused: &[(usize, Why)], angle: f64) -> String {
     let names = crate::naming::face_names(mb);
-    let feature_of = |name: &str| -> Option<String> {
+    // The feature that made a face, and whether it is the one that made the body: drafting
+    // before that one can't be done, so its faces get other advice.
+    let feature_of = |name: &str| -> Option<(String, bool)> {
         let id: u64 = name.strip_prefix('F')?.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()?;
-        doc.features.iter().find(|f| f.id == id).map(|f| f.name.clone())
+        doc.features.iter().find(|f| f.id == id).map(|f| (f.name.clone(), id == mb.feature))
     };
     let deg = degrees(angle);
     let mut parts = Vec::new();
@@ -321,18 +323,21 @@ fn refusal_message(doc: &Document, mb: &ModelBody, refused: &[(usize, Why)], ang
             continue;
         }
         // by feature, in timeline order of first appearance
-        let mut by_feature: Vec<(String, usize)> = Vec::new();
+        let mut by_feature: Vec<(String, usize, bool)> = Vec::new();
         for f in &faces {
-            let feat = feature_of(f).unwrap_or_else(|| "an earlier feature".to_string());
-            match by_feature.iter_mut().find(|(n, _)| *n == feat) {
-                Some((_, c)) => *c += 1,
-                None => by_feature.push((feat, 1)),
+            let (feat, made_body) = feature_of(f).unwrap_or_else(|| ("an earlier feature".to_string(), false));
+            match by_feature.iter_mut().find(|(n, ..)| *n == feat) {
+                Some((_, c, _)) => *c += 1,
+                None => by_feature.push((feat, 1, made_body)),
             }
         }
-        let from = by_feature.iter().map(|(f, c)| format!("{c} from {f}")).collect::<Vec<_>>().join(", ");
+        let from = by_feature.iter().map(|(f, c, _)| format!("{c} from {f}")).collect::<Vec<_>>().join(", ");
         let shown = faces.iter().take(3).map(|f| short_name(f)).collect::<Vec<_>>().join(", ");
         let more = if faces.len() > 3 { ", …" } else { "" };
-        let features = by_feature.iter().map(|(f, _)| f.as_str()).collect::<Vec<_>>().join(", ");
+        // The features a draft could go before, and the one that made the body (if it made any).
+        let later = by_feature.iter().filter(|(.., made)| !made).map(|(f, ..)| f.as_str()).collect::<Vec<_>>().join(", ");
+        let maker = by_feature.iter().find(|(.., made)| *made).map(|(f, ..)| f.as_str());
+        let before = if later.is_empty() { String::new() } else { format!(" (draft before {later}, or suppress, draft, then add them)") };
         let one = faces.len() == 1;
         let (what, advice) = match why {
             Why::Undercut => (
@@ -341,9 +346,15 @@ fn refusal_message(doc: &Document, mb: &ModelBody, refused: &[(usize, Why)], ang
             ),
             Why::HoleAcross => (
                 if one { "is a hole or inside round across the pull" } else { "are holes or inside rounds across the pull" },
-                format!(
-                    "holes across the pull are drilled, and inside rounds added, after the draft (draft before {features}, or suppress, draft, then add them)"
-                ),
+                match maker {
+                    None => format!("holes across the pull are drilled, and inside rounds added, after the draft{before}"),
+                    Some(m) if later.is_empty() => {
+                        format!("holes across the pull are drilled after the draft: {m} made the body, so take them out of it and add them after")
+                    }
+                    Some(m) => format!(
+                        "holes across the pull are drilled, and inside rounds added, after the draft{before}; those from {m}, which made the body, come out of it and go after"
+                    ),
+                },
             ),
             Why::DraftedLess => (
                 if one { "already leans away, but by less than the angle" } else { "already lean away, but by less than the angle" },
@@ -357,9 +368,13 @@ fn refusal_message(doc: &Document, mb: &ModelBody, refused: &[(usize, Why)], ang
                 } else {
                     "have less than the draft angle and can't follow the drafted walls yet"
                 },
-                format!(
-                    "rounds go after the draft (draft before {features}, or suppress, draft, then add them); a full-round end can be modeled square, drafted, then rounded"
-                ),
+                match maker {
+                    None => format!("rounds go after the draft{before}; a full-round end can be modeled square, drafted, then rounded"),
+                    Some(m) if later.is_empty() => format!("{m} made the body, so model those ends square there, draft, then round them"),
+                    Some(m) => format!(
+                        "rounds go after the draft{before}; those from {m}, which made the body, can be modeled square there, drafted, then rounded"
+                    ),
+                },
             ),
             Why::Unproved => ("can't be checked for draft", "draft the faces by hand".to_string()),
         };
@@ -585,22 +600,32 @@ fn half(input: &Traced, plane: &Plane, positive: bool) -> Result<Option<Traced>>
     Ok(Some(Traced::step(part, &[input, &tool])))
 }
 
-/// The kernel's refusal to draft `which`, in the user's words. With Shrink the likely cause
-/// is an angle too steep for the body: a wall narrows to nothing before its far end. The kernel's
-/// own words name its internal checks, which tell the user nothing.
+/// The kernel's refusal to draft `which`, in the user's words where we know the cause: with
+/// Shrink, a wall that closes to nothing is an angle too steep for the body; a result that fails
+/// its check is that or the kernel's draft about the parting plane failing, so both are named.
 fn refusal(e: kernel::KernelError, method: PartingMethod, which: &str) -> DocError {
     // Only the symptom of a wall narrowed to nothing: the result fails a check its input passed.
     // Any other refusal is the kernel's own, passed on as it is.
     let why = e.to_string();
-    let narrowed = why.contains("fails its check") || why.contains("closes to nothing");
-    match (method, &e) {
-        (PartingMethod::Shrink, kernel::KernelError::Failed(_) | kernel::KernelError::Invalid(_) | kernel::KernelError::TooLarge(_)) if narrowed => {
-            DocError::Invalid(format!(
-                "can't draft {which} at this angle with Shrink: most likely a wall narrows to nothing before its far end. Use a smaller angle, or Enlarge"
-            ))
-        }
-        _ => DocError::Kernel(e),
+    let shrink_refused = matches!(
+        (method, &e),
+        (PartingMethod::Shrink, kernel::KernelError::Failed(_) | kernel::KernelError::Invalid(_) | kernel::KernelError::TooLarge(_))
+    );
+    if shrink_refused && why.contains("closes to nothing") {
+        return DocError::Invalid(format!(
+            "can't draft {which} at this angle with Shrink: a wall narrows to nothing before its far end. Use a smaller angle, or Enlarge"
+        ));
     }
+    // A result that fails its check has two causes the kernel's words don't tell apart: a wall
+    // that narrowed to nothing (a steep angle on a tall body), or the draft about a neutral plane
+    // at the parting line failing (Model A at Boss: Enlarge's neutral plane at the far end builds
+    // the same walls). Name both, with what to try for each.
+    if shrink_refused && why.contains("fails its check") {
+        return DocError::Invalid(format!(
+            "can't draft {which} with Shrink: either a wall narrows to nothing before its far end (use a smaller angle), or the kernel can't draft these walls about the parting plane (Enlarge drafts them about the far end and may build)"
+        ));
+    }
+    DocError::Kernel(e)
 }
 
 /// Rebuilds a Parting Draft feature `f` in `st`.

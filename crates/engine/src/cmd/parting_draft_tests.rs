@@ -632,3 +632,35 @@ fn the_reply_lists_natural_draft_and_kept_tapers() {
     let (kept, drafted, alone) = (listed(&r, "kept_taper").len(), listed(&r, "drafted").len(), listed(&r, "left_alone").len());
     assert!(drafted == 1 && alone == 2 && kept == total - 3, "{total} faces: {r}");
 }
+
+/// A hole across the pull drawn in the sketch that made the body can't be drafted "before" that
+/// feature: the advice says to take it out of the sketch and drill it after.
+#[test]
+fn a_hole_from_the_feature_that_made_the_body_gets_advice_it_can_follow() {
+    let mut s = Session::default();
+    run(&mut s, "sketch.create", json!({"plane": "XZ", "name": "Outline"}));
+    run(&mut s, "sketch.rectangle.center", json!({"center": [0, 0], "corner": [20, 10]}));
+    run(&mut s, "sketch.circle.center", json!({"center": [0, 0], "radius": 3}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.extrude", json!({"distance": 30, "direction": "symmetric", "name": "Plate", "operation": "new"}));
+    let e = s.execute("solid.parting_draft", &json!({"plane": "XY", "angle": 1})).expect_err("refused").to_string();
+    assert!(e.contains("Plate made the body") && e.contains("take them out of it") && !e.contains("draft before Plate"), "{e}");
+}
+
+/// Full-round ends drawn in the sketch that made the body (no follow in this build): the advice
+/// is to model them square there, not to draft before that feature.
+#[cfg(not(feature = "full_round_follow"))]
+#[test]
+fn round_ends_from_the_feature_that_made_the_body_get_advice_it_can_follow() {
+    let mut s = Session::default();
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "PadSketch"}));
+    run(
+        &mut s,
+        "sketch.draw.dimensioned",
+        json!({"command": "sketch.slot.overall", "params": {"p0": [-15, 0], "p1": [15, 0], "width": 12}, "dimensions": {"length": "30 mm", "width": "12 mm"}}),
+    );
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.extrude", json!({"distance": "8 mm", "name": "Pad", "operation": "new"}));
+    let e = s.execute("solid.parting_draft", &json!({"plane": "YZ", "angle": "1 deg"})).expect_err("refused").to_string();
+    assert!(e.contains("Pad made the body") && e.contains("model those ends square") && !e.contains("draft before Pad"), "{e}");
+}
