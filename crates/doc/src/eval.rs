@@ -1217,6 +1217,11 @@ impl ModelState {
         self.tab_slots.get(&feature)
     }
 
+    /// What Parting Draft `feature` did with each face of its body in this evaluation.
+    pub fn parting_draft_report(&self, feature: u64) -> Option<&crate::parting_draft::PartingDraftReport> {
+        self.parting_drafts.get(&feature)
+    }
+
     /// The sources (indices into its `bodies`) body Pattern `feature` could not copy and left out.
     pub fn pattern_left_out(&self, feature: u64) -> &[usize] {
         self.pattern_left_out.get(&feature).map_or(&[], Vec::as_slice)
@@ -1341,6 +1346,8 @@ pub struct ModelState {
     kept_separate: BTreeMap<u64, KeptSeparate>,
     /// What each dogbone feature relieved and skipped (by feature id), for its result.
     pub(crate) dogbones: BTreeMap<u64, crate::dogbone::DogboneReport>,
+    /// What each Parting Draft did with each face (by feature id), for its result.
+    pub(crate) parting_drafts: BTreeMap<u64, crate::parting_draft::PartingDraftReport>,
     /// What each Tab and Slot did (by feature id), for its result.
     tab_slots: BTreeMap<u64, tab_slot::TabSlotReport>,
     /// The sources (indices into its `bodies`) each body Pattern could not copy and left out (by
@@ -1441,6 +1448,7 @@ impl ModelState {
             legacy_picks,
             cut_extents,
             dogbones,
+            parting_drafts,
             tab_slots,
         } = self;
         ModelState {
@@ -1466,6 +1474,7 @@ impl ModelState {
             legacy_picks: legacy_picks.clone(),
             cut_extents: cut_extents.clone(),
             dogbones: dogbones.clone(),
+            parting_drafts: parting_drafts.clone(),
             tab_slots: tab_slots.clone(),
         }
     }

@@ -1,7 +1,10 @@
-//! Contract for `solid.parting_draft` (`cmd/parting_draft.rs`). It replies with the plain feature
-//! reply, [`super::features::FeatureResult`].
+//! Contract for `solid.parting_draft` (`cmd/parting_draft.rs`). It replies with the feature
+//! reply, [`super::features::FeatureResult`], and what it did with each face
+//! ([`PartingDraftResult`]).
 use schemars::JsonSchema;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+
+use super::features::FeatureResult;
 
 use super::types::{AngleExpr, FeatureCommon, PlaneParam, feature_common};
 
@@ -38,4 +41,30 @@ pub struct PartingDraftParams {
     pub body: Option<String>,
     #[serde(flatten, deserialize_with = "feature_common")]
     pub common: FeatureCommon,
+}
+
+/// What `solid.parting_draft` returns: the feature reply, and what it did with each face.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct PartingDraftResult {
+    #[serde(flatten)]
+    pub feature: FeatureResult,
+    /// What it did with each face of the body before it.
+    pub faces: PartingDraftFaces,
+}
+
+/// What Parting Draft did with each face of the body before it, by face name. A face the plane
+/// cut is listed once, under the first list it belongs to on either side.
+#[derive(Debug, Default, Serialize, JsonSchema)]
+pub struct PartingDraftFaces {
+    /// Walls tilted by the angle.
+    pub drafted: Vec<String>,
+    /// Full-round ends that moved with their drafted walls (a preview build only).
+    pub followed: Vec<String>,
+    /// Wall cones that already had the angle's draft, kept as they were.
+    pub kept_taper: Vec<String>,
+    /// Rounds cut through their axis by the parting plane, which have natural draft.
+    pub natural_draft: Vec<String>,
+    /// Faces left as they were: planes across the pull, and faces that already lean away by the
+    /// angle (with the rounds that ride them).
+    pub left_alone: Vec<String>,
 }
