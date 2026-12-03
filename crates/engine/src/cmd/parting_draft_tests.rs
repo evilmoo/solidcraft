@@ -920,7 +920,28 @@ fn a_rim_round_stopped_by_an_ear_is_refused_by_name() {
         Ok(r) => assert!(listed(&r, "followed").iter().any(|n| n.contains("blend")), "{r}"),
         Err(e) => {
             let e = e.to_string();
-            assert!(e.contains("mitred") && e.contains("add them after") && e.contains("blend") && !e.contains("SMLib"), "{e}");
+            assert!(e.contains("mitred") && e.contains("add them after") && e.contains("from RimRound") && !e.contains("SMLib"), "{e}");
+        }
+    }
+}
+
+/// A round along the top edges of a block drawn as a rounded rectangle: its straight and corner
+/// pieces meet along the drafted walls, and the kernel can't take the chain off to follow. The
+/// refusal names the rounds and their feature (Leo's K-6).
+#[cfg(feature = "full_round_follow")]
+#[test]
+fn a_top_round_on_a_rounded_outline_is_refused_by_name() {
+    let mut s = Session::default();
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Outline"}));
+    run(&mut s, "sketch.rectangle.rounded", json!({"p0": [-50, -40], "p1": [50, 40], "radius": 10}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.extrude", json!({"distance": 50, "name": "Block", "operation": "new"}));
+    run(&mut s, "solid.fillet", json!({"edges": [[0, 40, 50], [0, -40, 50], [50, 0, 50], [-50, 0, 50]], "radius": 3, "name": "TopRound"}));
+    match s.execute("solid.parting_draft", &json!({"plane": "XY", "angle": 1.5, "method": "shrink"})) {
+        Ok(r) => assert!(listed(&r, "followed").iter().any(|n| n.contains("blend")), "{r}"),
+        Err(e) => {
+            let e = e.to_string();
+            assert!(e.contains("add them after") && e.contains("from TopRound") && !e.contains("SMLib"), "{e}");
         }
     }
 }

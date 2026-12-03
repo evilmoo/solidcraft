@@ -792,6 +792,14 @@ fn refusal(e: kernel::KernelError, method: PartingMethod, which: &str, rounds: &
             "can't draft {which}: rounds{named} end against other faces at a mitred corner, and rounds like that can't follow a drafted wall yet: add them after the draft (suppress them, draft, then add them back)"
         ));
     }
+    // A chain of rounds that other faces cut (a round along the top edge of a rounded outline,
+    // its straight and corner pieces meeting) can't be taken off to follow either (Leo's K-6).
+    if why.contains("cut by other faces could not be taken off") {
+        let named = if rounds.is_empty() { String::new() } else { format!(" ({rounds})") };
+        return DocError::Invalid(format!(
+            "can't draft {which}: rounds{named} run into other rounds or faces along the drafted walls, and rounds like that can't follow a drafted wall yet: add them after the draft (suppress them, draft, then add them back)"
+        ));
+    }
     let shrink_refused = matches!(
         (method, &e),
         (PartingMethod::Shrink, kernel::KernelError::Failed(_) | kernel::KernelError::Invalid(_) | kernel::KernelError::TooLarge(_))
@@ -888,15 +896,23 @@ pub(crate) fn evaluate(
         };
         facing(&Plane { origin: pl.origin + n * (side * d), ..pl }, side)
     };
-    // The rounds a fillet added, for naming in a refusal.
+    // The rounds a fillet added, for naming in a refusal: a few short names and the features
+    // that made them ("F3:blend…, F3:blend… from RimRound").
     let rounds = {
         let names = crate::naming::face_names(&mb);
-        let picked: Vec<String> = (0..mb.body.face_count())
-            .filter(|&k| names.get(k).is_some_and(|n| n.contains("blend(")))
-            .filter_map(|k| names.get(k).map(|n| short_name(n)))
-            .take(3)
-            .collect();
-        picked.join(", ")
+        let all: Vec<&String> = (0..mb.body.face_count()).filter_map(|k| names.get(k)).filter(|n| n.contains("blend(")).collect();
+        let shown: Vec<String> = all.iter().take(3).map(|n| short_name(n)).collect();
+        let mut features: Vec<String> = Vec::new();
+        for n in &all {
+            let id: Option<u64> = n.strip_prefix('F').and_then(|r| r.split(|c: char| !c.is_ascii_digit()).next()).and_then(|d| d.parse().ok());
+            if let Some(f) = id.and_then(|id| doc.features.iter().find(|f| f.id == id)) {
+                if !features.contains(&f.name) {
+                    features.push(f.name.clone());
+                }
+            }
+        }
+        let more = if all.len() > 3 { ", …" } else { "" };
+        if features.is_empty() { format!("{}{more}", shown.join(", ")) } else { format!("{}{more} from {}", shown.join(", "), features.join(", ")) }
     };
     let draft_side = |cut: Traced, side: f64, which: &str| -> Result<Side> {
         let mut walls = faces_with(&cut.body, n, &pl, on_plane, Role::Wall);
