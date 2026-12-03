@@ -741,3 +741,25 @@ fn a_step_at_the_parting_line_names_the_round_and_suggests_shrink() {
     let e = s.execute("solid.parting_draft", &json!({"plane": "XZ", "angle": 1.5})).expect_err("refused").to_string();
     assert!(e.contains("step") && e.contains("left alone") && e.contains("try Shrink"), "{e}");
 }
+
+/// A short boss on a flange 0.66 mm from a taller housing, flat back: Enlarge grows both by the
+/// housing's height × tan(angle) and they meet. The refusal says so and suggests Shrink, which
+/// builds (Leo's gearbox cover, E-4).
+#[test]
+fn enlarge_walls_that_grow_into_each_other_are_refused_with_what_to_do() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 120, "width": 80, "height": 6, "corner": [-60, -40, 0], "body_name": "Cover", "name": "Flange"}));
+    run(&mut s, "solid.box", json!({"length": 100, "width": 60, "height": 30, "corner": [-50, -30, 6], "operation": "join", "targets": ["Cover"], "name": "Housing"}));
+    run(&mut s, "solid.cylinder", json!({"radius": 5, "height": 5, "base": [54, 34, 6], "axis": "Z", "operation": "join", "targets": ["Cover"], "name": "BoltBoss"}));
+    let e = s.execute("solid.parting_draft", &json!({"plane": "XY", "angle": 1.5})).expect_err("refused").to_string();
+    assert!(e.contains("with Enlarge") && e.contains("Shrink") && !e.contains("resolve_crossing_loops"), "{e}");
+    run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 1.5, "method": "shrink"}));
+}
+
+/// Split on a plane that only touches the body makes one body, and the reply says why.
+#[test]
+fn split_on_a_flat_back_plane_says_it_made_one_body() {
+    let mut s = block(0.0, 10.0);
+    let r = run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 1, "split": true}));
+    assert!(r["warning"].as_str().is_some_and(|w| w.contains("one body")), "{r}");
+}

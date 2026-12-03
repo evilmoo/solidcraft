@@ -663,6 +663,14 @@ fn refusal(e: kernel::KernelError, method: PartingMethod, which: &str) -> DocErr
             "can't draft {which} with Shrink: either a wall narrows to nothing before its far end (use a smaller angle), or the kernel can't draft these walls about the parting plane (Enlarge drafts them about the far end and may build)"
         ));
     }
+    // Enlarge grows every wall to the outline at the taller side's far end, so a short feature's
+    // walls grow by the whole body's height × tan(angle): beside a taller wall, the two can run
+    // into each other (Leo's gearbox cover: a 5 mm boss 0.7 mm from the housing).
+    if method == PartingMethod::Enlarge && (why.contains("loops cross") || why.contains("crossing_loops")) {
+        return DocError::Invalid(format!(
+            "can't draft {which} with Enlarge: grown walls run into each other. Enlarge grows every wall by the taller side's height × tan(angle), so a short feature close to a taller wall (a boss beside a housing) can meet it. Use Shrink, or leave more room between them"
+        ));
+    }
     DocError::Kernel(e)
 }
 

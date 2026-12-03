@@ -72,7 +72,12 @@ fn parting_draft(s: &mut Session, p: &Value) -> Result<Value> {
             _ => return Err(bad(cmd, "there are several bodies: give `body`")),
         },
     };
+    // Split on a plane that only touches the body has nothing on the other side: say so.
+    let one_side = split && p.get("plane").is_some_and(|pl| s.parting_draft_flat_back(pl, str_(p, "body")));
     let mut out = super::features::add_feature(s, p, FeatureKind::PartingDraft { plane, angle, method, split, normal: Dir(normal), body })?;
+    if one_side && out.get("warning").is_none_or(Value::is_null) {
+        out["warning"] = Value::String("split made one body: the parting plane lies on a face of it, so there is nothing on the other side".into());
+    }
     // What the feature did with each face.
     let faces = out
         .get("feature")
