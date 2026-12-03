@@ -544,3 +544,46 @@ fn a_hole_across_the_pull_is_refused_as_a_hole() {
     let e = s.execute("solid.parting_draft", &json!({"plane": "XY", "angle": 1})).expect_err("refused").to_string();
     assert!(e.contains("is a hole or inside round across the pull") && e.contains("drilled") && !e.contains("rounds go after"), "{e}");
 }
+
+/// A boss standing on a plate away from the parting plane, its axis across the pull: the half of
+/// its side facing the parting plane has sand between it and the plane, an undercut, not a round
+/// that can't follow (pillow-block test, PB-2).
+#[test]
+fn a_boss_off_the_parting_plane_is_refused_as_an_undercut() {
+    let mut s = block(0.0, 6.0);
+    run(&mut s, "solid.cylinder", json!({"radius": 4, "height": 4, "base": [12, 0, 6], "axis": "Z", "operation": "join", "targets": ["Part"]}));
+    let e = s.execute("solid.parting_draft", &json!({"plane": "YZ", "angle": 1})).expect_err("refused").to_string();
+    assert!(e.contains("undercut") && !e.contains("can't follow"), "{e}");
+}
+
+/// A housing made by joining a box and a primitive cylinder tangent to its sides comes out with
+/// its round cut in two along the cylinder's seam. It drafts exactly as the same outline drawn
+/// as one sketch (pillow-block test, PB-1): both pieces follow the walls as one round.
+#[cfg(feature = "full_round_follow")]
+#[test]
+fn a_round_joined_from_a_primitive_cylinder_follows_like_a_sketched_one() {
+    let mut joined = Session::default();
+    run(&mut joined, "solid.box", json!({"length": 44, "width": 40, "height": 28, "corner": [-22, -20, 0], "body_name": "Part"}));
+    run(&mut joined, "solid.cylinder", json!({"radius": 22, "height": 40, "base": [0, -20, 28], "axis": "Y", "operation": "join", "targets": ["Part"]}));
+    let pieces = faces(&mut joined, "Part").iter().filter(|f| f.1.is_none()).count();
+    assert_eq!(pieces, 2, "the seam cuts the round in two");
+    let mut sketched = Session::default();
+    run(&mut sketched, "sketch.create", json!({"plane": "XZ", "name": "Outline"}));
+    // (the XZ sketch's second axis runs along −Z)
+    run(&mut sketched, "sketch.line", json!({"points": [[-22, -28], [-22, 0], [22, 0], [22, -28]]}));
+    run(&mut sketched, "sketch.arc.three_point", json!({"start": [22, -28], "end": [-22, -28], "through": [0, -50]}));
+    run(&mut sketched, "sketch.finish", json!({}));
+    run(&mut sketched, "solid.extrude", json!({"distance": 40, "direction": "symmetric", "name": "Housing", "operation": "new"}));
+    let (before, ..) = measure(&mut joined);
+    let (other, ..) = measure(&mut sketched);
+    assert!((before - other).abs() < 1e-6 * before, "the same shape: {before} {other}");
+    for s in [&mut joined, &mut sketched] {
+        run(s, "solid.parting_draft", json!({"plane": "XY", "angle": 1.5}));
+    }
+    let (v, lo, hi, _) = measure(&mut joined);
+    let (w, lo2, hi2, _) = measure(&mut sketched);
+    assert!(v > before && (v - w).abs() < 1e-6 * w, "{v} {w}");
+    for i in 0..3 {
+        assert!((lo[i] - lo2[i]).abs() < 1e-6 && (hi[i] - hi2[i]).abs() < 1e-6, "{lo:?} {hi:?} {lo2:?} {hi2:?}");
+    }
+}

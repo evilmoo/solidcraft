@@ -186,6 +186,33 @@ fn hole_across(b: &kernel::Body, k: usize, p: Vec3) -> bool {
     normal.dot(out) < 0.0
 }
 
+/// Whether face `k` of `b` is an outside cylinder across the pull `p` (a boss, a lug) with part
+/// of it facing straight back toward the parting plane: the point of its surface whose normal is
+/// `-p`, at the station of a point on the face, lies on the face (from exact surfaces). That part
+/// has sand between it and the parting plane, an undercut; the kernel's bound on a whole round's
+/// normals is often not proved, so this is read from one exact point.
+fn faces_back(b: &kernel::Body, k: usize, p: Vec3) -> bool {
+    let Some(FaceSurface::Cylinder { origin, axis, radius }) = kernel::face_surface(b, k) else { return false };
+    let axis = Vec3::from(axis);
+    if axis.dot(p).abs() >= SQUARE {
+        return false;
+    }
+    let Some((at, normal)) = normal_near(b, k, origin) else { return false };
+    let off = at - origin;
+    let out = off - axis * off.dot(axis);
+    if normal.dot(out) <= 0.0 {
+        return false;
+    }
+    let across = p - axis * p.dot(axis);
+    let len = across.len();
+    if len <= 0.0 {
+        return false;
+    }
+    let back = origin + axis * off.dot(axis) - across * (radius / len);
+    let Some((on, n)) = normal_near(b, k, back) else { return false };
+    (on - back).len() < 1e-7 * radius.max(1.0) && n.dot(p) < 0.0
+}
+
 /// Whether face `k` of `b` is a round across the pull `p` whose normals run only between those of
 /// planes that already have the angle's draft: a cylinder whose axis is square to `p`, tangent
 /// to at least two planes of `b` that have the draft (from exact surfaces). `hi` is the kernel's
@@ -246,6 +273,7 @@ fn refused_on_side(b: &kernel::Body, n: Vec3, side: f64, plane: &Plane, on_plane
             Some([_, hi]) if rides_drafted_planes(b, k, p, angle, Some(hi)) => continue,
             None if rides_drafted_planes(b, k, p, angle, None) => continue,
             _ if hole_across(b, k, p) => Why::HoleAcross,
+            _ if faces_back(b, k, p) => Why::Undercut,
             Some([_, hi]) if hi > std::f64::consts::FRAC_PI_2 + DRAFT_SLACK => Why::Undercut,
             Some(_) if matches!(kernel::face_surface(b, k), Some(FaceSurface::Plane { .. })) => Why::DraftedLess,
             Some(_) => Why::TooLittle,

@@ -2369,7 +2369,9 @@ mod tests {
 
 /// (SolidCraft #12626 experiment, `full_round_follow`) The full-round ends that follow drafted
 /// walls: each face of `b` not in `picked` that is a cylinder whose axis runs across the pull,
-/// tangent along shared edges to exactly two picked planes, with the surface it takes. The new
+/// tangent along shared edges to exactly two picked planes, with the surface it takes (a round
+/// cut in pieces on one cylinder, as a primitive cylinder's seam leaves it, counts as one: each
+/// piece reads the walls beside any of them, and all take the same cylinder). The new
 /// cylinder keeps the old one's axis direction and is tangent to both walls' drafted planes
 /// (`drafted[i]` is `picked[i]`'s), and its tip (its farthest point along the pull, away from the
 /// walls) keeps its height: with the axis origin moved by x along the tip direction e1 and y
@@ -2421,7 +2423,48 @@ pub fn full_round_followers(
             continue;
         }
         let a0 = placement.origin();
-        let edges = face_edges(b, f)?;
+        // The round's edges: those of `f` and of every face on the same cylinder reached from
+        // it across shared edges (a primitive cylinder's seam can cut one round in two, each
+        // piece beside one wall), so each piece finds both walls and all take the same cylinder.
+        let same_cylinder = |g: FaceId| -> Result<bool> {
+            if picked.contains(&g) {
+                return Ok(false);
+            }
+            let Some(s) = b.face(g)?.surface.as_ref() else {
+                return Ok(false);
+            };
+            let Some(AnalyticSupport::Cylinder {
+                placement: pg,
+                radius: rg,
+            }) = AnalyticSupport::of(s)
+            else {
+                return Ok(false);
+            };
+            let Some(ag) = dir(pg.x_axis().cross(pg.y_axis())) else {
+                return Ok(false);
+            };
+            let off = pg.origin() - a0;
+            let across = off - axis * off.dot(axis);
+            let tol = 1e-7 * radius.max(1.0);
+            Ok(ag.cross(axis).length() < 1e-9 && (rg - radius).abs() < tol && across.length() < tol)
+        };
+        let mut round = vec![f];
+        let mut edges = face_edges(b, f)?;
+        let mut grew = true;
+        while grew {
+            grew = false;
+            for &g in b.face_list() {
+                if round.contains(&g) || !same_cylinder(g)? {
+                    continue;
+                }
+                let ge = face_edges(b, g)?;
+                if ge.iter().any(|e| edges.contains(e)) {
+                    round.push(g);
+                    edges.extend(ge);
+                    grew = true;
+                }
+            }
+        }
         // (the side of the axis the walls lie on, the new plane)
         let mut walls: Vec<(f64, Point3, Vec3)> = Vec::new();
         for (i, &p) in picked.iter().enumerate() {
