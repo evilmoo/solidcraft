@@ -294,7 +294,6 @@ fn refused_on_side(
     plane: &Plane,
     on_plane: f64,
     angle: f64,
-    added_round: &dyn Fn(usize) -> bool,
 ) -> Result<Vec<(usize, Why)>> {
     let p = n * side;
     let mut out = Vec::new();
@@ -308,14 +307,12 @@ fn refused_on_side(
         }
     }
     for k in faces_with(b, n, plane, on_plane, Role::Refuse) {
-        // A round added by a fillet goes after the draft (user, 2026-12-02): only rounds that are
-        // part of the design follow.
+        // A round that follows the walls: a full-round end, or a corner round beside one wall,
+        // whether the design drew it or a fillet added it (user, 2026-12-03).
         #[cfg(feature = "full_round_follow")]
-        if full_round_end(b, k, n, plane, on_plane) && !added_round(k) {
+        if full_round_end(b, k, n, plane, on_plane) {
             continue;
         }
-        #[cfg(not(feature = "full_round_follow"))]
-        let _ = added_round;
         let why = match normal_range(b, k, p)? {
             Some([_, hi]) if hi <= std::f64::consts::FRAC_PI_2 - angle + DRAFT_SLACK => continue,
             Some([_, hi]) if rides_drafted_planes(b, k, p, angle, Some(hi)) => continue,
@@ -786,14 +783,11 @@ pub(crate) fn evaluate(
         Ok(Side { drafted: Traced::step(drafted, &[&cut]), cut, did_draft: true })
     };
     let input = mb.traced();
-    // The faces a fillet or blend added (by their names), which don't follow the walls.
-    let added: BTreeSet<usize> =
-        crate::naming::face_names(&mb).iter().enumerate().filter(|(_, name)| name.contains("blend(")).map(|(k, _)| k).collect();
 
     // A flat-back pattern: the plane lies on a face; the whole body is drafted away from it.
     if lo >= -on_plane || hi <= on_plane {
         let side = if hi > on_plane { 1.0 } else { -1.0 };
-        let refused = refused_on_side(&input.body, n, side, &pl, on_plane, a, &|k| added.contains(&k))?;
+        let refused = refused_on_side(&input.body, n, side, &pl, on_plane, a)?;
         if !refused.is_empty() {
             return Err(DocError::Invalid(refusal_message(doc, &mb, &refused, a, f.id)));
         }
@@ -816,8 +810,7 @@ pub(crate) fn evaluate(
     // named once, the worse of its two sides).
     let mut refused: BTreeMap<usize, Why> = BTreeMap::new();
     for (piece, side) in [(&pos_cut, 1.0), (&neg_cut, -1.0)] {
-        let added_here = |k: usize| from_face(piece.body.history(), k, 0).is_some_and(|f| added.contains(&f));
-        for (k, why) in refused_on_side(&piece.body, n, side, &pl, on_plane, a, &added_here)? {
+        for (k, why) in refused_on_side(&piece.body, n, side, &pl, on_plane, a)? {
             let face = from_face(piece.body.history(), k, 0).unwrap_or(k);
             let worst = refused.get(&face).map_or(why, |&w| w.min(why));
             refused.insert(face, worst);

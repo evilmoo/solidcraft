@@ -189,7 +189,8 @@ fn rounds_along_the_pull_are_drafted_with_the_walls() {
 }
 
 /// A round along a top edge runs across the pull: refused by name before anything changes, with
-/// the way round it.
+/// the way round it (a build without corner-round follow).
+#[cfg(not(feature = "full_round_follow"))]
 #[test]
 fn a_round_across_the_pull_is_refused_by_name_and_nothing_changes() {
     let mut s = block(-15.0, 15.0);
@@ -200,6 +201,21 @@ fn a_round_across_the_pull_is_refused_by_name_and_nothing_changes() {
     assert!(e.contains("can't draft one face at 3°") && e.contains("from Fillet") && e.contains("after the draft") && e.contains("blend"), "{e}");
     assert_eq!(s.doc.features.len(), features, "nothing was added");
     assert_eq!(measure(&mut s).0, before);
+}
+
+/// A round a fillet added along a top edge is tangent to a drafted side and to the top, which
+/// stays: it follows the side with its radius kept, like a corner drawn in a sketch.
+#[cfg(feature = "full_round_follow")]
+#[test]
+fn a_round_a_fillet_added_along_a_top_edge_follows() {
+    let mut s = block(-15.0, 15.0);
+    run(&mut s, "solid.fillet", json!({"edges": [[20, 0, 15]], "radius": 3}));
+    let (before, ..) = measure(&mut s);
+    let r = run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 3}));
+    assert!(listed(&r, "followed").iter().any(|n| n.contains("blend")), "{r}");
+    assert!(measure(&mut s).0 > before, "Enlarge adds material");
+    let (radii, _) = rounds(&mut s, "Part");
+    assert!(radii.len() == 1 && (radii[0] - 3.0).abs() < 1e-9, "the round keeps its radius: {radii:?}");
 }
 
 /// Pieces of walls the plane cuts are tagged by side; with Split, each side is a body of its own,
@@ -766,8 +782,10 @@ fn split_on_a_flat_back_plane_says_it_made_one_body() {
     assert!(r["warning"].as_str().is_some_and(|w| w.contains("one body")), "{r}");
 }
 
-/// A round added by Fillet along a top edge can't follow: the advice is to draft before the
-/// fillet, with no full-round tip, since it isn't one (Leo's W-1).
+/// A round added by Fillet along a top edge can't follow (a build without corner-round follow):
+/// the advice is to draft before the fillet, with no full-round tip, since it isn't one (Leo's
+/// W-1).
+#[cfg(not(feature = "full_round_follow"))]
 #[test]
 fn a_top_edge_round_gets_no_full_round_tip() {
     let mut s = block(0.0, 10.0);
