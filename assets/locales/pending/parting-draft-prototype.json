@@ -18,7 +18,9 @@
     "ui.parting_draft.split_tip": "Splits the part into two bodies at the parting plane, one for each side, for a pattern made in two halves. Not available when the plane lies on a face of the part.",
     "ui.parting_draft.split_flat_back": "Not available: the parting plane lies on a face of the part (a flat-back pattern), so there is only one side to draft.",
     "ui.parting_draft.pos_name_tip": "The name of the body on the side the parting plane's normal points to. Leave it empty for \"‹body› (pos)\".",
-    "ui.parting_draft.neg_name_tip": "The name of the body on the other side. Leave it empty for \"‹body› (neg)\"."
+    "ui.parting_draft.neg_name_tip": "The name of the body on the other side. Leave it empty for \"‹body› (neg)\".",
+    "Keep undrafted": "Keep undrafted",
+    "ui.parting_draft.keep_tip": "Faces to leave exactly as drawn, such as a cored bore or a machined face. A face that meets a drafted wall at a tangent can't be kept, and is refused by name."
   },
   "de": {
     "Parting plane": "Trennebene",

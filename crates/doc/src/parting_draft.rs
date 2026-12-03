@@ -210,11 +210,42 @@ fn overhang(b: &kernel::Body, k: usize, p: Vec3, plane: &Plane, on_plane: f64) -
     })
 }
 
+/// Whether kept face `k` of side `b` is tangent to a wall that is drafted (a wall not in
+/// `kept`), from exact surfaces: a kept round beside a drafted plane, a kept plane beside a
+/// drafted round, a kept ring beside a drafted boss side or the plane on its top.
+fn tangent_to_a_drafted_wall(b: &kernel::Body, k: usize, n: Vec3, plane: &Plane, on_plane: f64, kept: &BTreeSet<usize>) -> bool {
+    let walls: Vec<usize> = faces_with(b, n, plane, on_plane, Role::Wall).into_iter().filter(|j| *j != k && !kept.contains(j)).collect();
+    let near = |d: f64, r: f64| (d - r).abs() < 1e-7 * r.max(1.0);
+    let surf = kernel::face_surface(b, k);
+    walls.iter().any(|&j| match (surf, kernel::face_surface(b, j)) {
+        (Some(FaceSurface::Cylinder { origin, axis, radius }), Some(FaceSurface::Plane { normal, point })) => {
+            let normal = Vec3::from(normal);
+            normal.dot(Vec3::from(axis)).abs() < SQUARE && near((origin - point).dot(normal).abs(), radius)
+        }
+        (Some(FaceSurface::Plane { normal, point }), Some(FaceSurface::Cylinder { origin, axis, radius })) => {
+            let normal = Vec3::from(normal);
+            normal.dot(Vec3::from(axis)).abs() < SQUARE && near((origin - point).dot(normal).abs(), radius)
+        }
+        (Some(FaceSurface::Torus { center, axis, major, minor }), Some(FaceSurface::Cylinder { origin, axis: ca, radius })) => {
+            let axis = Vec3::from(axis);
+            let off = origin - center;
+            Vec3::from(ca).cross(axis).len() < SQUARE && (off - axis * off.dot(axis)).len() < 1e-7 * major.max(1.0) && near((major - radius).abs(), minor)
+        }
+        (Some(FaceSurface::Torus { center, axis, minor, .. }), Some(FaceSurface::Plane { normal, point })) => {
+            let axis = Vec3::from(axis);
+            Vec3::from(normal).cross(axis).len() < SQUARE && near((point - center).dot(axis).abs(), minor)
+        }
+        _ => false,
+    })
+}
+
 /// Why a face is refused, the worst first.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum Why {
     /// Part of it leans back toward the parting plane.
     Undercut,
+    /// Kept undrafted, but tangent to a wall that is drafted: it can't stay as drawn.
+    KeptTangent,
     /// A hole or inside round whose axis runs across the pull.
     HoleAcross,
     /// A plane or a cone about the pull that leans away, but by less than the angle (drafted
@@ -367,12 +398,20 @@ fn refused_on_side(
     plane: &Plane,
     on_plane: f64,
     angle: f64,
+    kept: &BTreeSet<usize>,
 ) -> Result<Vec<(usize, Why)>> {
     let p = n * side;
     let mut out = Vec::new();
+    // Keep undrafted: a kept face tangent to a wall that is drafted can't stay as drawn (the
+    // draft rebuilds or loses the tangent edge): refused. Kept faces are otherwise left out.
+    for &k in kept {
+        if tangent_to_a_drafted_wall(b, k, n, plane, on_plane, kept) {
+            out.push((k, Why::KeptTangent));
+        }
+    }
     // A wall cone about the pull drafted before: kept when it has the angle (see `has_draft`),
     // refused when it leans back or leans away by less.
-    for k in faces_with(b, n, plane, on_plane, Role::Wall) {
+    for k in faces_with(b, n, plane, on_plane, Role::Wall).into_iter().filter(|k| !kept.contains(k)) {
         match cone_lean(b, k, p) {
             Some(lean) if lean > std::f64::consts::FRAC_PI_2 + UNDERCUT_SLACK => out.push((k, Why::Undercut)),
             Some(lean) if lean > std::f64::consts::FRAC_PI_2 - angle + DRAFT_SLACK => out.push((k, Why::DraftedLess)),
@@ -382,7 +421,7 @@ fn refused_on_side(
     // A ring left alone (natural draft) that a drafted plane is tangent to can't stay put while
     // that plane tilts, and can't follow it (the round between a cylinder and a tilted plane is
     // no longer a ring): a boss's top round parted through its axis (Leo's G-2).
-    for k in faces_with(b, n, plane, on_plane, Role::NaturalDraft) {
+    for k in faces_with(b, n, plane, on_plane, Role::NaturalDraft).into_iter().filter(|k| !kept.contains(k)) {
         let Some(FaceSurface::Torus { center, axis, minor, .. }) = kernel::face_surface(b, k) else { continue };
         let axis = Vec3::from(axis);
         let beside_a_wall = faces_with(b, n, plane, on_plane, Role::Wall).into_iter().any(|j| match kernel::face_surface(b, j) {
@@ -396,12 +435,12 @@ fn refused_on_side(
         }
     }
     // A face square to the pull that faces back at the plane over material: an undercut.
-    for k in faces_with(b, n, plane, on_plane, Role::Leave) {
+    for k in faces_with(b, n, plane, on_plane, Role::Leave).into_iter().filter(|k| !kept.contains(k)) {
         if overhang(b, k, p, plane, on_plane) {
             out.push((k, Why::Undercut));
         }
     }
-    for k in faces_with(b, n, plane, on_plane, Role::Refuse) {
+    for k in faces_with(b, n, plane, on_plane, Role::Refuse).into_iter().filter(|k| !kept.contains(k)) {
         // A round that follows the walls: a full-round end, or a corner round beside one wall,
         // whether the design drew it or a fillet added it (user, 2026-12-03).
         #[cfg(feature = "full_round_follow")]
@@ -477,7 +516,7 @@ fn refusal_message(doc: &Document, mb: &ModelBody, refused: &[(usize, Why)], ang
     };
     let deg = degrees(angle);
     let mut parts = Vec::new();
-    for why in [Why::Undercut, Why::HoleAcross, Why::DraftedLess, Why::NearlySquare, Why::TooLittle, Why::Unproved] {
+    for why in [Why::Undercut, Why::KeptTangent, Why::HoleAcross, Why::DraftedLess, Why::NearlySquare, Why::TooLittle, Why::Unproved] {
         let faces: Vec<String> =
             refused.iter().filter(|(_, w)| *w == why).map(|&(k, _)| names.get(k).cloned().unwrap_or_else(|| format!("face {k}"))).collect();
         if faces.is_empty() {
@@ -549,6 +588,10 @@ fn refusal_message(doc: &Document, mb: &ModelBody, refused: &[(usize, Why)], ang
                     ),
                 },
             ),
+            Why::KeptTangent => (
+                if one { "is kept undrafted but is tangent to a drafted wall, so it can't stay as drawn" } else { "are kept undrafted but are tangent to a drafted wall, so they can't stay as drawn" },
+                "take them out of Keep undrafted, or keep the walls they touch too".to_string(),
+            ),
             Why::NearlySquare => (
                 if one { "is within 0.01° of square to the pull, but not exactly" } else { "are within 0.01° of square to the pull, but not exactly" },
                 "the draft takes walls exactly along the pull: square them up where they're made (their sketch)".to_string(),
@@ -568,6 +611,8 @@ fn refusal_message(doc: &Document, mb: &ModelBody, refused: &[(usize, Why)], ang
 /// on either side, in this order of precedence.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct PartingDraftReport {
+    /// Faces kept exactly as drawn (Keep undrafted).
+    pub kept: Vec<String>,
     /// Walls tilted by the angle.
     pub drafted: Vec<String>,
     /// (POC, `full_round_follow`) Full-round ends that moved with their drafted walls.
@@ -584,6 +629,7 @@ pub struct PartingDraftReport {
 /// What the draft does with a face, by precedence (see [`PartingDraftReport`]).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum Done {
+    Kept,
     Drafted,
     Followed,
     KeptTaper,
@@ -605,10 +651,11 @@ fn follows(b: &kernel::Body, k: usize, n: Vec3, plane: &Plane, on_plane: f64) ->
 /// What the draft does with each face of `b`, one side (`side` +1 or −1 along `n`) that has
 /// passed [`refused_on_side`]: walls are drafted unless they already have the draft, and every
 /// face left over already has it (kept with its taper).
-fn done_on_side(b: &kernel::Body, n: Vec3, side: f64, plane: &Plane, on_plane: f64, angle: f64) -> Vec<(usize, Done)> {
+fn done_on_side(b: &kernel::Body, n: Vec3, side: f64, plane: &Plane, on_plane: f64, angle: f64, kept: &BTreeSet<usize>) -> Vec<(usize, Done)> {
     (0..b.face_count())
         .map(|k| {
             let done = match face_role(b, k, n, plane, on_plane) {
+                _ if kept.contains(&k) => Done::Kept,
                 Role::Wall if has_draft(b, k, n * side, angle) => Done::KeptTaper,
                 Role::Wall => Done::Drafted,
                 Role::NaturalDraft => Done::NaturalDraft,
@@ -655,6 +702,7 @@ fn report(mb: &ModelBody, done: &BTreeMap<usize, Done>) -> PartingDraftReport {
     for (&k, &d) in done {
         let name = names.get(k).cloned().unwrap_or_else(|| format!("face {k}"));
         match d {
+            Done::Kept => r.kept.push(name),
             Done::Drafted => r.drafted.push(name),
             Done::Followed => r.followed.push(name),
             Done::KeptTaper => r.kept_taper.push(name),
@@ -884,6 +932,7 @@ pub(crate) fn evaluate(
     split: bool,
     normal: Vec3,
     body: &Option<BodyName>,
+    exclude: &[Vec3],
 ) -> Result<()> {
     let a = crate::eval::val(vals, angle, Kind::Angle)?;
     if !(a > 0.0 && a < 45f64.to_radians()) {
@@ -903,6 +952,19 @@ pub(crate) fn evaluate(
     };
     let Some(mb) = st.bodies.get(i).cloned() else { return Err(DocError::Invalid("body".into())) };
     let on_plane = (mb.body.size() * 1e-9).max(1e-9);
+    // Keep undrafted: the faces picked, as faces of the body before the feature.
+    let pick_tol = (mb.body.size() * 1e-4).max(1e-4);
+    let mut kept_input: BTreeSet<usize> = BTreeSet::new();
+    for &at in exclude {
+        let k = mb.body.face_at(at, pick_tol).ok_or_else(|| {
+            DocError::Invalid(format!("Keep undrafted: no face of the body at [{:.3}, {:.3}, {:.3}]", at.x, at.y, at.z))
+        })?;
+        kept_input.insert(k);
+    }
+    // The kept faces of a side cut from it (faces from a kept face of the body).
+    let kept_on = |piece: &Traced| -> BTreeSet<usize> {
+        (0..piece.body.face_count()).filter(|&k| from_face(piece.body.history(), k, 0).is_some_and(|f| kept_input.contains(&f))).collect()
+    };
 
     // Faces are refused side by side, after the cut ([`refused_on_side`]): a face's draft
     // depends on the side it is on.
@@ -948,8 +1010,10 @@ pub(crate) fn evaluate(
         let more = if all.len() > 3 { ", …" } else { "" };
         if features.is_empty() { format!("{}{more}", shown.join(", ")) } else { format!("{}{more} from {}", shown.join(", "), features.join(", ")) }
     };
-    let draft_side = |cut: Traced, side: f64, which: &str, kept: &str| -> Result<Side> {
+    let draft_side = |cut: Traced, side: f64, which: &str, kept: &str, keep: &BTreeSet<usize>| -> Result<Side> {
         let mut walls = faces_with(&cut.body, n, &pl, on_plane, Role::Wall);
+        // Keep undrafted: those faces stay as drawn.
+        walls.retain(|k| !keep.contains(k));
         // A cone about the pull that already leans away by the angle keeps its taper.
         walls.retain(|&k| !has_draft(&cut.body, k, n * side, a));
         if walls.is_empty() {
@@ -963,15 +1027,15 @@ pub(crate) fn evaluate(
     // A flat-back pattern: the plane lies on a face; the whole body is drafted away from it.
     if lo >= -on_plane || hi <= on_plane {
         let side = if hi > on_plane { 1.0 } else { -1.0 };
-        let refused = refused_on_side(&input.body, n, side, &pl, on_plane, a)?;
+        let refused = refused_on_side(&input.body, n, side, &pl, on_plane, a, &kept_input)?;
         if !refused.is_empty() {
             return Err(DocError::Invalid(refusal_message(doc, &mb, &refused, a, f.id)));
         }
-        let done: BTreeMap<usize, Done> = done_on_side(&input.body, n, side, &pl, on_plane, a).into_iter().collect();
+        let done: BTreeMap<usize, Done> = done_on_side(&input.body, n, side, &pl, on_plane, a, &kept_input).into_iter().collect();
         let faces = report(&mb, &done);
         // Nothing is cut, so every wall keeps its name.
         let kept = kept_names(doc, &mb, &done);
-        let made = draft_side(input, side, "the walls", &kept)?;
+        let made = draft_side(input, side, "the walls", &kept, &kept_input)?;
         st.parting_drafts.insert(f.id, faces);
         if let Some(slot) = st.bodies.get_mut(i) {
             *slot = mb.remade(made.drafted);
@@ -987,7 +1051,7 @@ pub(crate) fn evaluate(
     // named once, the worse of its two sides).
     let mut refused: BTreeMap<usize, Why> = BTreeMap::new();
     for (piece, side) in [(&pos_cut, 1.0), (&neg_cut, -1.0)] {
-        for (k, why) in refused_on_side(&piece.body, n, side, &pl, on_plane, a)? {
+        for (k, why) in refused_on_side(&piece.body, n, side, &pl, on_plane, a, &kept_on(piece))? {
             let face = from_face(piece.body.history(), k, 0).unwrap_or(k);
             let worst = refused.get(&face).map_or(why, |&w| w.min(why));
             refused.insert(face, worst);
@@ -1001,7 +1065,7 @@ pub(crate) fn evaluate(
     // made, in the parting plane, are left out: they are no face of that body).
     let mut done: BTreeMap<usize, Done> = BTreeMap::new();
     for (piece, side) in [(&pos_cut, 1.0), (&neg_cut, -1.0)] {
-        for (k, d) in done_on_side(&piece.body, n, side, &pl, on_plane, a) {
+        for (k, d) in done_on_side(&piece.body, n, side, &pl, on_plane, a, &kept_on(piece)) {
             if let Some(face) = from_face(piece.body.history(), k, 0) {
                 let first = done.get(&face).map_or(d, |&e| e.min(d));
                 done.insert(face, first);
@@ -1010,8 +1074,9 @@ pub(crate) fn evaluate(
     }
     st.parting_drafts.insert(f.id, report(&mb, &done));
     let kept = kept_names(doc, &mb, &done);
-    let pos = draft_side(pos_cut, 1.0, "the walls on the pos side", &kept)?;
-    let neg = draft_side(neg_cut, -1.0, "the walls on the neg side", &kept)?;
+    let (pos_keep, neg_keep) = (kept_on(&pos_cut), kept_on(&neg_cut));
+    let pos = draft_side(pos_cut, 1.0, "the walls on the pos side", &kept, &pos_keep)?;
+    let neg = draft_side(neg_cut, -1.0, "the walls on the neg side", &kept, &neg_keep)?;
     // The faces the plane cuts: those with a piece on each side. Only their pieces get side tags
     // (`#[F<n>:split:pos]`); a wall on one side is only tilted and keeps its name.
     let crossing: BTreeSet<usize> = pos.input_faces().intersection(&neg.input_faces()).copied().collect();

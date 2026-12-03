@@ -964,3 +964,43 @@ fn enlarge_past_a_flush_tapered_wall_suggests_shrink() {
     }
     run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 1.5, "method": "shrink"}));
 }
+
+/// The radii of `body`'s cylinders, from the faces list.
+fn cylinder_radii(s: &mut Session, body: &str) -> Vec<f64> {
+    let r = run(s, "model.faces", json!({"body": body}));
+    r["faces"].as_array().expect("faces").iter().filter_map(|f| f["cylinder"]["radius"].as_f64()).collect()
+}
+
+/// Keep undrafted: a cored bore along the pull is left exactly as drawn (a cylinder of its own
+/// radius) while the walls round it are drafted, parted on its face (flat back) and through its
+/// middle, and the reply lists it as kept.
+#[test]
+fn a_kept_bore_stays_as_drawn() {
+    for (z0, z1) in [(0.0, 20.0), (-10.0, 10.0)] {
+        let mut s = block(z0, z1);
+        run(&mut s, "solid.cylinder", json!({"radius": 5, "height": 60, "base": [0, 0, -30], "axis": "Z", "operation": "cut", "targets": ["Part"], "name": "Bore"}));
+        let r = run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 1.5, "exclude": [[5, 0, (z0 + z1) / 2.0 + 1.0]]}));
+        assert!(listed(&r, "kept").iter().any(|n| n.starts_with("F2")), "{r}");
+        assert_eq!(listed(&r, "drafted").len(), 4, "the four sides: {r}");
+        let radii = cylinder_radii(&mut s, "Part");
+        assert!(!radii.is_empty() && radii.iter().all(|r| (r - 5.0).abs() < 1e-9), "the bore is still R5: {radii:?}");
+    }
+}
+
+/// A kept round tangent to a drafted side can't stay as drawn: refused by name, with what to do.
+#[test]
+fn a_kept_round_tangent_to_a_drafted_wall_is_refused() {
+    let mut s = block(0.0, 20.0);
+    run(&mut s, "solid.fillet", json!({"edges": [[20, 15, 10]], "radius": 5, "name": "Corner"}));
+    let at = [20.0 - 5.0 + 5.0 * std::f64::consts::FRAC_1_SQRT_2, 15.0 - 5.0 + 5.0 * std::f64::consts::FRAC_1_SQRT_2, 10.0];
+    let e = s.execute("solid.parting_draft", &json!({"plane": "XY", "angle": 1.5, "exclude": [at]})).expect_err("refused").to_string();
+    assert!(e.contains("kept undrafted but is tangent") && e.contains("Keep undrafted"), "{e}");
+}
+
+/// A Keep undrafted pick on no face of the body is refused.
+#[test]
+fn a_keep_undrafted_pick_off_the_body_is_refused() {
+    let mut s = block(0.0, 20.0);
+    let e = s.execute("solid.parting_draft", &json!({"plane": "XY", "angle": 1.5, "exclude": [[100, 100, 100]]})).expect_err("refused").to_string();
+    assert!(e.contains("no face") || e.contains("Keep undrafted") || e.contains("exclude"), "{e}");
+}

@@ -1771,6 +1771,10 @@ pub enum FeatureKind {
         normal: Dir,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         body: Option<BodyName>,
+        /// Faces left exactly as drawn (Keep undrafted: a cored bore, a machined face), picks on
+        /// the body's faces. A kept face that is tangent to a drafted wall is refused.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        exclude: Vec<FacePick>,
     },
     /// A construction plane (sketch placement, split tool).
     ConstructionPlane {

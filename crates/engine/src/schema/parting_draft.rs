@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use super::features::FeatureResult;
 
-use super::types::{AngleExpr, FeatureCommon, PlaneParam, feature_common};
+use super::types::{AngleExpr, FaceRefs, FeatureCommon, PlaneParam, feature_common};
 
 /// How the walls are drafted.
 #[derive(Clone, Copy, Debug, Deserialize, JsonSchema)]
@@ -39,6 +39,10 @@ pub struct PartingDraftParams {
     /// The body to draft, by name. Default: the only body.
     #[serde(default)]
     pub body: Option<String>,
+    /// Keep undrafted: faces left exactly as drawn (a cored bore, a machined face), picked by a
+    /// point on each. A kept face tangent to a drafted wall is refused. Default: none.
+    #[serde(default)]
+    pub exclude: Option<FaceRefs>,
     #[serde(flatten, deserialize_with = "feature_common")]
     pub common: FeatureCommon,
 }
@@ -56,6 +60,8 @@ pub struct PartingDraftResult {
 /// cut is listed once, under the first list it belongs to on either side.
 #[derive(Debug, Default, Serialize, JsonSchema)]
 pub struct PartingDraftFaces {
+    /// Faces kept exactly as drawn (Keep undrafted).
+    pub kept: Vec<String>,
     /// Walls tilted by the angle.
     pub drafted: Vec<String>,
     /// Full-round ends that moved with their drafted walls (a preview build only).

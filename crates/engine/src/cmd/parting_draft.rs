@@ -4,7 +4,7 @@
 //! refuses, is in `solidcraft_doc::parting_draft`. The faces are sorted again on every rebuild.
 use serde_json::Value;
 use solidcraft_doc::expr::Kind;
-use solidcraft_doc::{BodyName, Dir, FeatureKind, PartingMethod};
+use solidcraft_doc::{BodyName, Dir, FacePick, FeatureKind, PartingMethod};
 use solidcraft_geom::prelude::*;
 
 use super::CommandSpec;
@@ -40,7 +40,8 @@ pub static COMMANDS: &[CommandSpec] =
             "(round edges across the pull after the draft). ",
             "Pieces of walls the plane cuts are named `<face>#[F<n>:split:pos]` and `…:split:neg`; with split, each side's ",
             "parting face is `F<n>:parting`. ",
-            "Replies with `faces`: the faces of the body before it by name, as `drafted`, `followed`, `kept_taper`, ",
+            "exclude?: [face picks] (Keep undrafted: faces left exactly as drawn, such as a cored bore; a kept face tangent to a drafted wall is refused). ",
+            "Replies with `faces`: the faces of the body before it by name, as `kept`, `drafted`, `followed`, `kept_taper`, ",
             "`natural_draft` and `left_alone`."
         ))];
 
@@ -59,6 +60,14 @@ fn parting_draft(s: &mut Session, p: &Value) -> Result<Value> {
         Some(other) => return Err(bad(cmd, format!("unknown method `{other}` (enlarge or shrink)"))),
     };
     let split = bool_(p, "split").unwrap_or(false);
+    // Keep undrafted: faces left exactly as drawn, by a point on each (or a face name).
+    let exclude: Vec<FacePick> = match p.get("exclude") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(a)) if a.len() <= 1000 => {
+            a.iter().map(|v| super::face::face_ref(s, v, str_(p, "body"), cmd).map(FacePick)).collect::<Result<_>>()?
+        }
+        Some(_) => return Err(bad(cmd, "`exclude` must be a list of up to 1000 face picks (points or face names)")),
+    };
     // The names asked for the two sides, normal's side first (`body_names`).
     let asked: Vec<String> = p
         .get("body_names")
@@ -83,7 +92,7 @@ fn parting_draft(s: &mut Session, p: &Value) -> Result<Value> {
     };
     // Split on a plane that only touches the body has nothing on the other side: say so.
     let one_side = split && p.get("plane").is_some_and(|pl| s.parting_draft_flat_back(pl, str_(p, "body")));
-    let mut out = super::features::add_feature(s, p, FeatureKind::PartingDraft { plane, angle, method, split, normal: Dir(normal), body })?;
+    let mut out = super::features::add_feature(s, p, FeatureKind::PartingDraft { plane, angle, method, split, normal: Dir(normal), body, exclude })?;
     let mut notes: Vec<String> = Vec::new();
     if one_side {
         notes.push("split made one body: the parting plane lies on a face of it, so there is nothing on the other side".into());
@@ -111,6 +120,7 @@ fn parting_draft(s: &mut Session, p: &Value) -> Result<Value> {
         .and_then(Value::as_u64)
         .and_then(|id| s.model.result(id).and_then(|res| res.state.parting_draft_report(id)).cloned())
         .map(|r| PartingDraftFaces {
+            kept: r.kept,
             drafted: r.drafted,
             followed: r.followed,
             kept_taper: r.kept_taper,

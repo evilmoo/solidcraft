@@ -1244,6 +1244,7 @@ impl Dialog {
                     vec![
                         SelInput::new("Parting plane", PLANES | PLANAR_FACES, false).tip("ui.parting_draft.plane_tip"),
                         SelInput::new("Body", BODIES, false).tip("ui.parting_draft.body_tip"),
+                        SelInput::new("Keep undrafted", FACES, true).tip("ui.parting_draft.keep_tip"),
                     ],
                 );
                 // The draft takes the only body when none is named: show it.
@@ -8032,6 +8033,11 @@ fn dialog_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, S
             if let Some(body) = sels(d, 1).body_names().first() {
                 p["body"] = json!(body);
             }
+            // Keep undrafted: the faces left exactly as drawn.
+            let kept = face_points(2);
+            if !kept.is_empty() {
+                p["exclude"] = json!(kept);
+            }
             if *split {
                 p["split"] = json!(true);
                 // A name left empty takes the default, `<body> (pos)` or `<body> (neg)`.
@@ -10516,7 +10522,7 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
             }
             d
         }
-        FeatureKind::PartingDraft { plane, angle, method, split, body, .. } => {
+        FeatureKind::PartingDraft { plane, angle, method, split, body, exclude, .. } => {
             let mut d = start("solid.parting_draft")?;
             d.kind = Kind::PartingDraft {
                 angle: shown_expr(angle, ValueKind::Angle),
@@ -10530,6 +10536,9 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
             }
             if let (Some(inp), Some(name)) = (d.inputs.get_mut(1), body) {
                 inp.items = vec![Sel::Body { name: name.0.clone() }];
+            }
+            if let Some(inp) = d.inputs.get_mut(2) {
+                inp.items = exclude.iter().filter_map(|p| face_sel(s, p.0)).collect();
             }
             d
         }
