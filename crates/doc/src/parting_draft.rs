@@ -12,8 +12,10 @@
 //!   a round across the pull tangent to two planes that already have the angle (a full-round
 //!   end that followed an earlier draft, or a round added after one) is left alone with them;
 //! - refused, grouped by why and by the feature that made them: faces that lean back toward the
-//!   parting plane (undercuts), and faces with less than the angle that can't follow a drafted
-//!   wall yet, such as a round along a top edge.
+//!   parting plane (undercuts), holes and inside rounds across the pull, planes and wall cones
+//!   that lean away by less than the angle (drafted before at a smaller angle), and faces with
+//!   less than the angle that can't follow a drafted wall yet, such as a round along a top edge.
+//!   A wall cone's draft is read from one exact normal ([`cone_lean`]), not the kernel's range.
 //!
 //! The body is cut at the plane, each side's walls are drafted away from it, and the sides are
 //! joined again (or kept apart with `split`). Drafting the sides separately is what works:
@@ -118,6 +120,11 @@ fn full_round_end(b: &kernel::Body, k: usize, n: Vec3, plane: &Plane, on_plane: 
 enum Why {
     /// Part of it leans back toward the parting plane.
     Undercut,
+    /// A hole or inside round whose axis runs across the pull.
+    HoleAcross,
+    /// A plane or a cone about the pull that leans away, but by less than the angle (drafted
+    /// before, or a gentle slope): drafting a face already tilted isn't supported.
+    DraftedLess,
     /// It has less than the draft angle somewhere and can't follow the drafted walls.
     TooLittle,
     /// Its draft can't be proved (a mesh body, or a surface the kernel can't bound).
@@ -132,7 +139,51 @@ const DRAFT_SLACK: f64 = 1e-9;
 /// pulled along `p`: every outward normal within a quarter turn less `angle` of the pull, from
 /// the kernel's proved interval (exact surfaces, never the mesh).
 fn has_draft(b: &kernel::Body, k: usize, p: Vec3, angle: f64) -> bool {
+    if let Some(lean) = cone_lean(b, k, p) {
+        return lean <= std::f64::consts::FRAC_PI_2 - angle + DRAFT_SLACK;
+    }
     matches!(b.face_normal_angle_interval(k, p), Ok(Some([_, hi])) if hi <= std::f64::consts::FRAC_PI_2 - angle + DRAFT_SLACK)
+}
+
+/// A point of face `k` of `b` and the outward normal there, both exact (no mesh): the face's
+/// point nearest `near`, by the kernel's minimum-distance solve. `None` where the kernel can't
+/// say (a mesh body, no point found, no normal there).
+fn normal_near(b: &kernel::Body, k: usize, near: Vec3) -> Option<(Vec3, Vec3)> {
+    let found = b.closest_to_point(&[k], &[], [near.x, near.y, near.z]).ok().flatten()?;
+    let at = Vec3::new(found.to[0], found.to[1], found.to[2]);
+    let normal = b.face_normal_at(k, at).ok().flatten()?;
+    Some((at, normal))
+}
+
+/// For a cone whose axis runs along the pull `p`, the angle (radians) between its outward
+/// normals and `p`. Every normal of a cone makes the same angle with its axis, so one exact
+/// normal on the face gives it for the whole face: under a quarter turn by the cone's draft
+/// when it leans away from the parting plane, over when it leans back. The kernel's proved
+/// range is taken over a ball round the whole face and reaches past that one value, so a cone
+/// drafted by exactly the angle before looked short of it and was drafted again. `None` for
+/// any other face, or where the kernel can't give a normal.
+fn cone_lean(b: &kernel::Body, k: usize, p: Vec3) -> Option<f64> {
+    let Some(FaceSurface::Cone { apex, axis, .. }) = kernel::face_surface(b, k) else { return None };
+    if Vec3::from(axis).cross(p).len() >= SQUARE {
+        return None;
+    }
+    let (_, normal) = normal_near(b, k, apex)?;
+    Some(normal.dot(p).clamp(-1.0, 1.0).acos())
+}
+
+/// Whether face `k` of `b` is a hole or an inside round whose axis runs across the pull `p`:
+/// a cylinder across `p` whose outward normal, at an exact point of the face, points toward
+/// its axis (the material is outside it).
+fn hole_across(b: &kernel::Body, k: usize, p: Vec3) -> bool {
+    let Some(FaceSurface::Cylinder { origin, axis, .. }) = kernel::face_surface(b, k) else { return false };
+    let axis = Vec3::from(axis);
+    if axis.dot(p).abs() >= SQUARE {
+        return false;
+    }
+    let Some((at, normal)) = normal_near(b, k, origin) else { return false };
+    let off = at - origin;
+    let out = off - axis * off.dot(axis);
+    normal.dot(out) < 0.0
 }
 
 /// Whether face `k` of `b` is a round across the pull `p` whose normals run only between those of
@@ -176,6 +227,15 @@ fn rides_drafted_planes(b: &kernel::Body, k: usize, p: Vec3, angle: f64, hi: Opt
 fn refused_on_side(b: &kernel::Body, n: Vec3, side: f64, plane: &Plane, on_plane: f64, angle: f64) -> Result<Vec<(usize, Why)>> {
     let p = n * side;
     let mut out = Vec::new();
+    // A wall cone about the pull drafted before: kept when it has the angle (see `has_draft`),
+    // refused when it leans back or leans away by less.
+    for k in faces_with(b, n, plane, on_plane, Role::Wall) {
+        match cone_lean(b, k, p) {
+            Some(lean) if lean > std::f64::consts::FRAC_PI_2 + DRAFT_SLACK => out.push((k, Why::Undercut)),
+            Some(lean) if lean > std::f64::consts::FRAC_PI_2 - angle + DRAFT_SLACK => out.push((k, Why::DraftedLess)),
+            _ => {}
+        }
+    }
     for k in faces_with(b, n, plane, on_plane, Role::Refuse) {
         #[cfg(feature = "full_round_follow")]
         if full_round_end(b, k, n, plane, on_plane) {
@@ -185,7 +245,9 @@ fn refused_on_side(b: &kernel::Body, n: Vec3, side: f64, plane: &Plane, on_plane
             Some([_, hi]) if hi <= std::f64::consts::FRAC_PI_2 - angle + DRAFT_SLACK => continue,
             Some([_, hi]) if rides_drafted_planes(b, k, p, angle, Some(hi)) => continue,
             None if rides_drafted_planes(b, k, p, angle, None) => continue,
+            _ if hole_across(b, k, p) => Why::HoleAcross,
             Some([_, hi]) if hi > std::f64::consts::FRAC_PI_2 + DRAFT_SLACK => Why::Undercut,
+            Some(_) if matches!(kernel::face_surface(b, k), Some(FaceSurface::Plane { .. })) => Why::DraftedLess,
             Some(_) => Why::TooLittle,
             // A round held as a blend has no bounded normals, but it meets its wall
             // tangentially: no draft there.
@@ -222,7 +284,7 @@ fn refusal_message(doc: &Document, mb: &ModelBody, refused: &[(usize, Why)], ang
     };
     let deg = degrees(angle);
     let mut parts = Vec::new();
-    for why in [Why::Undercut, Why::TooLittle, Why::Unproved] {
+    for why in [Why::Undercut, Why::HoleAcross, Why::DraftedLess, Why::TooLittle, Why::Unproved] {
         let faces: Vec<String> =
             refused.iter().filter(|(_, w)| *w == why).map(|&(k, _)| names.get(k).cloned().unwrap_or_else(|| format!("face {k}"))).collect();
         if faces.is_empty() {
@@ -247,6 +309,16 @@ fn refusal_message(doc: &Document, mb: &ModelBody, refused: &[(usize, Why)], ang
                 if one { "leans back toward the parting plane (an undercut)" } else { "lean back toward the parting plane (undercuts)" },
                 "core them, add them after the draft (holes across the pull are drilled), or move the parting plane".to_string(),
             ),
+            Why::HoleAcross => (
+                if one { "is a hole or inside round across the pull" } else { "are holes or inside rounds across the pull" },
+                format!("holes across the pull are drilled, and inside rounds added, after the draft (draft before {features}, or suppress, draft, then add them)"),
+            ),
+            Why::DraftedLess => (
+                if one { "already leans away, but by less than the angle" } else { "already lean away, but by less than the angle" },
+                format!(
+                    "drafting a face that's already tilted isn't supported yet: give it at least {deg} where it's made (an earlier draft, or its sketch), or suppress that draft and draft here"
+                ),
+            ),
             Why::TooLittle => (
                 if one {
                     "has less than the draft angle and can't follow the drafted walls yet"
@@ -254,7 +326,7 @@ fn refusal_message(doc: &Document, mb: &ModelBody, refused: &[(usize, Why)], ang
                     "have less than the draft angle and can't follow the drafted walls yet"
                 },
                 format!(
-                    "rounds go after the draft (draft before {features}, or suppress, draft, then add them); a full-round end can be modeled square, drafted, then rounded; a tapered face needs at least {deg}"
+                    "rounds go after the draft (draft before {features}, or suppress, draft, then add them); a full-round end can be modeled square, drafted, then rounded"
                 ),
             ),
             Why::Unproved => ("can't be checked for draft", "draft the faces by hand".to_string()),

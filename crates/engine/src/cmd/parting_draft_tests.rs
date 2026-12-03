@@ -481,3 +481,49 @@ fn a_body_drafted_already_says_so() {
     let e = s.execute("solid.parting_draft", &json!({"plane": "XY", "angle": 1})).expect_err("refused").to_string();
     assert!(e.contains("already lean away"), "{e}");
 }
+
+/// The half-angles (degrees) of `body`'s cone faces.
+fn cone_angles(s: &mut Session, body: &str) -> Vec<f64> {
+    let r = run(s, "model.faces", json!({"body": body}));
+    r["faces"].as_array().expect("faces").iter().filter_map(|f| f["cone"]["half_angle_deg"].as_f64()).collect()
+}
+
+/// The 40 × 30 × 20 block across XY with a Ø8 hole along the pull, parted 1° on XY (the hole's
+/// two halves become 1° cones), then a Ø6 hole drilled beside it.
+fn drafted_block_with_a_new_hole() -> Session {
+    let mut s = block(-10.0, 10.0);
+    run(&mut s, "solid.cylinder", json!({"radius": 4, "height": 30, "base": [-8, 0, -15], "operation": "cut", "targets": ["Part"]}));
+    run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 1}));
+    run(&mut s, "solid.cylinder", json!({"radius": 3, "height": 30, "base": [8, 0, -15], "operation": "cut", "targets": ["Part"]}));
+    s
+}
+
+/// A second Parting Draft at the same angle leaves the cones the first one made at their 1°
+/// (read from the cone, not the kernel's wider range of its normals), and drafts the new hole
+/// to 1°: four cones, all 1°, none 2°.
+#[test]
+fn cones_from_an_earlier_draft_keep_their_taper() {
+    let mut s = drafted_block_with_a_new_hole();
+    run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 1}));
+    let angles = cone_angles(&mut s, "Part");
+    assert!(angles.len() == 4 && angles.iter().all(|a| (a - 1.0).abs() < 1e-9), "{angles:?}");
+}
+
+/// At a larger angle the faces the first draft tilted (sides and cones) lean away by less than
+/// it: refused as already tilted, not as rounds.
+#[test]
+fn faces_drafted_at_a_smaller_angle_are_refused_as_already_tilted() {
+    let mut s = drafted_block_with_a_new_hole();
+    let e = s.execute("solid.parting_draft", &json!({"plane": "XY", "angle": 2})).expect_err("refused").to_string();
+    assert!(e.contains("already lean away, but by less than the angle") && e.contains("already tilted") && !e.contains("rounds go after"), "{e}");
+}
+
+/// A hole drilled across the pull, off the parting plane, is refused as a hole, with the advice
+/// to drill it after the draft.
+#[test]
+fn a_hole_across_the_pull_is_refused_as_a_hole() {
+    let mut s = block(-10.0, 10.0);
+    run(&mut s, "solid.cylinder", json!({"radius": 3, "height": 50, "base": [-25, 0, 5], "axis": "X", "operation": "cut", "targets": ["Part"]}));
+    let e = s.execute("solid.parting_draft", &json!({"plane": "XY", "angle": 1})).expect_err("refused").to_string();
+    assert!(e.contains("is a hole or inside round across the pull") && e.contains("drilled") && !e.contains("rounds go after"), "{e}");
+}
