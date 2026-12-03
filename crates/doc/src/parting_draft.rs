@@ -824,6 +824,14 @@ fn refusal(e: kernel::KernelError, method: PartingMethod, which: &str, rounds: &
     // Enlarge moves every wall; where the kernel can't close the moved walls' loops (A1 on YZ,
     // an arc kept with its taper beside walls Enlarge grows), Shrink, which moves them less near
     // the parting line, has built: say so rather than pass the trace on.
+    // A drafted face Enlarge grows past a face kept where it is (a wall tapered in its sketch,
+    // flush with a drafted edge below it) would need a new ledge the kernel doesn't make
+    // (Leo's K-7); Shrink, which doesn't grow the parting line, builds.
+    if method == PartingMethod::Enlarge && why.contains("the edge would vanish") {
+        return DocError::Invalid(format!(
+            "can't draft {which} with Enlarge: a drafted face would grow past a face kept as it is beside it (a wall tapered in its sketch, flush with a drafted edge?), and that needs a ledge the draft doesn't make. Try Shrink, or set the tapered wall back from the edge"
+        ));
+    }
     if method == PartingMethod::Enlarge && (why.contains("gap in its offset's loops") || why.contains("is not a manifold solid")) {
         return DocError::Invalid(format!(
             "can't draft {which} with Enlarge: the kernel can't close the drafted walls around the faces kept beside them. Try Shrink"

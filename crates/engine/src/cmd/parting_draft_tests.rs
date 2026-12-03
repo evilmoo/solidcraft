@@ -945,3 +945,22 @@ fn a_top_round_on_a_rounded_outline_is_refused_by_name() {
         }
     }
 }
+
+/// A wall tapered 3° in its sketch, flush with a plate's edge: Enlarge grows the plate's side out
+/// past the tapered face, which stays, and the kernel won't make the ledge. The refusal says to
+/// try Shrink, which builds (Leo's K-7).
+#[test]
+fn enlarge_past_a_flush_tapered_wall_suggests_shrink() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 60, "width": 40, "height": 4, "center": [0, 0, 2], "body_name": "Plate"}));
+    run(&mut s, "sketch.create", json!({"plane": "YZ", "name": "WallSk"}));
+    let top = 20.0 - 25.0 * 3.0_f64.to_radians().tan();
+    run(&mut s, "sketch.line", json!({"points": [[17, 4], [20, 4], [top, 29], [17, 29], [17, 4]]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.extrude", json!({"distance": 60, "direction": "symmetric", "operation": "join", "targets": ["Plate"], "name": "Wall"}));
+    if let Err(e) = s.execute("solid.parting_draft", &json!({"plane": "XY", "angle": 1.5})) {
+        let e = e.to_string();
+        assert!(e.contains("Try Shrink") && !e.contains("offset_executive"), "{e}");
+    }
+    run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 1.5, "method": "shrink"}));
+}
