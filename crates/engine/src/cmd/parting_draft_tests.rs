@@ -905,3 +905,22 @@ fn a_window_through_a_wall_is_an_undercut_but_a_pocket_from_the_parting_face_is_
     let r = run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 1.5}));
     assert!(listed(&r, "left_alone").iter().any(|n| n.starts_with("F2")), "the pocket's ceiling is left alone: {r}");
 }
+
+/// A round along a disk's rim that a square ear interrupts ends against the ear at a mitred
+/// corner: the kernel can't take it off to follow the drafted rim, so the refusal names the
+/// round and says to add it after the draft (Leo's K-4).
+#[cfg(feature = "full_round_follow")]
+#[test]
+fn a_rim_round_stopped_by_an_ear_is_refused_by_name() {
+    let mut s = Session::default();
+    run(&mut s, "solid.cylinder", json!({"radius": 80, "height": 12, "base": [0, 0, 0], "axis": "Z", "body_name": "Cover"}));
+    run(&mut s, "solid.box", json!({"length": 20, "width": 24, "height": 12, "center": [85, 0, 6], "operation": "join", "targets": ["Cover"], "name": "Ear"}));
+    run(&mut s, "solid.fillet", json!({"edges": [[-80, 0, 12]], "radius": 2, "name": "RimRound"}));
+    match s.execute("solid.parting_draft", &json!({"plane": "XY", "angle": 1.5, "method": "shrink"})) {
+        Ok(r) => assert!(listed(&r, "followed").iter().any(|n| n.contains("blend")), "{r}"),
+        Err(e) => {
+            let e = e.to_string();
+            assert!(e.contains("mitred") && e.contains("add them after") && e.contains("blend") && !e.contains("SMLib"), "{e}");
+        }
+    }
+}

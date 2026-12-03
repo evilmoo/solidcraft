@@ -780,10 +780,18 @@ fn half(input: &Traced, plane: &Plane, positive: bool) -> Result<Option<Traced>>
 /// The kernel's refusal to draft `which`, in the user's words where we know the cause: with
 /// Shrink, a wall that closes to nothing is an angle too steep for the body; a result that fails
 /// its check is that or the kernel's draft about the parting plane failing, so both are named.
-fn refusal(e: kernel::KernelError, method: PartingMethod, which: &str) -> DocError {
+fn refusal(e: kernel::KernelError, method: PartingMethod, which: &str, rounds: &str) -> DocError {
     // Only the symptom of a wall narrowed to nothing: the result fails a check its input passed.
     // Any other refusal is the kernel's own, passed on as it is.
     let why = e.to_string();
+    // A round that ends against another face (a rim round stopped by a lug: a mitred corner)
+    // can't be taken off with its neighbor to follow the drafted walls (Leo's K-4).
+    if why.contains("mitred blends") {
+        let named = if rounds.is_empty() { String::new() } else { format!(" ({rounds})") };
+        return DocError::Invalid(format!(
+            "can't draft {which}: rounds{named} end against other faces at a mitred corner, and rounds like that can't follow a drafted wall yet: add them after the draft (suppress them, draft, then add them back)"
+        ));
+    }
     let shrink_refused = matches!(
         (method, &e),
         (PartingMethod::Shrink, kernel::KernelError::Failed(_) | kernel::KernelError::Invalid(_) | kernel::KernelError::TooLarge(_))
@@ -880,6 +888,16 @@ pub(crate) fn evaluate(
         };
         facing(&Plane { origin: pl.origin + n * (side * d), ..pl }, side)
     };
+    // The rounds a fillet added, for naming in a refusal.
+    let rounds = {
+        let names = crate::naming::face_names(&mb);
+        let picked: Vec<String> = (0..mb.body.face_count())
+            .filter(|&k| names.get(k).is_some_and(|n| n.contains("blend(")))
+            .filter_map(|k| names.get(k).map(|n| short_name(n)))
+            .take(3)
+            .collect();
+        picked.join(", ")
+    };
     let draft_side = |cut: Traced, side: f64, which: &str| -> Result<Side> {
         let mut walls = faces_with(&cut.body, n, &pl, on_plane, Role::Wall);
         // A cone about the pull that already leans away by the angle keeps its taper.
@@ -887,7 +905,7 @@ pub(crate) fn evaluate(
         if walls.is_empty() {
             return Ok(Side { drafted: cut.clone(), cut, did_draft: false });
         }
-        let drafted = kernel::draft_faces(&cut.body, &walls, &neutral(side), n * side, a).map_err(|e| refusal(e, method, which))?;
+        let drafted = kernel::draft_faces(&cut.body, &walls, &neutral(side), n * side, a).map_err(|e| refusal(e, method, which, &rounds))?;
         Ok(Side { drafted: Traced::step(drafted, &[&cut]), cut, did_draft: true })
     };
     let input = mb.traced();
