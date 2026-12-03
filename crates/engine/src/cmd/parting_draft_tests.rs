@@ -664,3 +664,25 @@ fn round_ends_from_the_feature_that_made_the_body_get_advice_it_can_follow() {
     let e = s.execute("solid.parting_draft", &json!({"plane": "YZ", "angle": "1 deg"})).expect_err("refused").to_string();
     assert!(e.contains("Pad made the body") && e.contains("model those ends square") && !e.contains("draft before Pad"), "{e}");
 }
+
+/// Round ends that followed a 1° draft, under a second draft at 3°: they lean away, but by less
+/// than the angle, so they are refused as already tilted, not as rounds to add after.
+#[cfg(feature = "full_round_follow")]
+#[test]
+fn round_ends_that_followed_a_smaller_draft_are_refused_as_already_tilted() {
+    let mut s = Session::default();
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "PadSketch"}));
+    run(
+        &mut s,
+        "sketch.draw.dimensioned",
+        json!({"command": "sketch.slot.overall", "params": {"p0": [-15, 0], "p1": [15, 0], "width": 12}, "dimensions": {"length": "30 mm", "width": "12 mm"}}),
+    );
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.extrude", json!({"distance": "8 mm", "name": "Pad", "operation": "new"}));
+    run(&mut s, "solid.parting_draft", json!({"plane": "YZ", "angle": "1 deg"}));
+    // a hole along the pull since, so there is a wall to draft and the faces are sorted
+    let body = run(&mut s, "inspect.measure", json!({"summary": true}))["bodies"][0]["name"].as_str().expect("body").to_string();
+    run(&mut s, "solid.cylinder", json!({"radius": 1, "height": 40, "base": [-20, 0, 4], "axis": "X", "operation": "cut", "targets": [body]}));
+    let e = s.execute("solid.parting_draft", &json!({"plane": "YZ", "angle": "3 deg"})).expect_err("refused").to_string();
+    assert!(e.contains("already lean away, but by less than the angle") && !e.contains("can't follow") && !e.contains("no walls"), "{e}");
+}

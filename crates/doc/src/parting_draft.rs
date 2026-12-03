@@ -137,6 +137,10 @@ enum Why {
 /// as the angle's draft: a face drafted by exactly the angle before keeps it.
 const DRAFT_SLACK: f64 = 1e-9;
 
+/// The least lean (radians) that counts as leaning away from the parting plane at all: for
+/// telling a face drafted before at a smaller angle from one never drafted.
+const LEANS_AWAY: f64 = 1e-6;
+
 /// Whether face `k` of `b` leans away from the parting plane by at least `angle` everywhere,
 /// pulled along `p`: every outward normal within a quarter turn less `angle` of the pull, from
 /// the kernel's proved interval (exact surfaces, never the mesh).
@@ -274,6 +278,10 @@ fn refused_on_side(b: &kernel::Body, n: Vec3, side: f64, plane: &Plane, on_plane
             Some([_, hi]) if hi <= std::f64::consts::FRAC_PI_2 - angle + DRAFT_SLACK => continue,
             Some([_, hi]) if rides_drafted_planes(b, k, p, angle, Some(hi)) => continue,
             None if rides_drafted_planes(b, k, p, angle, None) => continue,
+            // A round riding planes that lean away, but by less than the angle (a full-round end
+            // that followed an earlier, smaller draft): already tilted, not a round to add after.
+            Some([_, hi]) if rides_drafted_planes(b, k, p, LEANS_AWAY, Some(hi)) => Why::DraftedLess,
+            None if rides_drafted_planes(b, k, p, LEANS_AWAY, None) => Why::DraftedLess,
             _ if hole_across(b, k, p) => Why::HoleAcross,
             _ if faces_back(b, k, p) => Why::Undercut,
             Some([_, hi]) if hi > std::f64::consts::FRAC_PI_2 + DRAFT_SLACK => Why::Undercut,
