@@ -374,7 +374,7 @@ fn full_round_shape(b: &kernel::Body, k: usize) -> bool {
 
 /// The refusal for faces `refused` of `mb` (faces of the body before the feature), grouped by
 /// why and by the feature that made them, with a few short names and what to do.
-fn refusal_message(doc: &Document, mb: &ModelBody, refused: &[(usize, Why)], angle: f64) -> String {
+fn refusal_message(doc: &Document, mb: &ModelBody, refused: &[(usize, Why)], angle: f64, this: u64) -> String {
     let names = crate::naming::face_names(mb);
     // The feature that made a face, and whether it is the one that made the body: drafting
     // before that one can't be done, so its faces get other advice.
@@ -411,7 +411,8 @@ fn refusal_message(doc: &Document, mb: &ModelBody, refused: &[(usize, Why)], ang
         let full_round = refused.iter().any(|&(k, w)| w == why && full_round_shape(&mb.body, k));
         let tip = if full_round { "; a full-round end can be modeled square, drafted, then rounded" } else { "" };
         // "suppress that draft" only where the design has an earlier draft to suppress
-        let drafted_before = doc.features.iter().any(|f| matches!(f.kind, crate::FeatureKind::Draft { .. } | crate::FeatureKind::PartingDraft { .. }));
+        let drafted_before =
+            doc.features.iter().any(|f| f.id != this && matches!(f.kind, crate::FeatureKind::Draft { .. } | crate::FeatureKind::PartingDraft { .. }));
         let (what, advice) = match why {
             Why::Undercut => (
                 if one { "leans back toward the parting plane (an undercut)" } else { "lean back toward the parting plane (undercuts)" },
@@ -794,7 +795,7 @@ pub(crate) fn evaluate(
         let side = if hi > on_plane { 1.0 } else { -1.0 };
         let refused = refused_on_side(&input.body, n, side, &pl, on_plane, a, &|k| added.contains(&k))?;
         if !refused.is_empty() {
-            return Err(DocError::Invalid(refusal_message(doc, &mb, &refused, a)));
+            return Err(DocError::Invalid(refusal_message(doc, &mb, &refused, a, f.id)));
         }
         let done: BTreeMap<usize, Done> = done_on_side(&input.body, n, side, &pl, on_plane, a).into_iter().collect();
         let faces = report(&mb, &done);
@@ -824,7 +825,7 @@ pub(crate) fn evaluate(
     }
     if !refused.is_empty() {
         let refused: Vec<(usize, Why)> = refused.into_iter().collect();
-        return Err(DocError::Invalid(refusal_message(doc, &mb, &refused, a)));
+        return Err(DocError::Invalid(refusal_message(doc, &mb, &refused, a, f.id)));
     }
     // What is done with each face, as faces of the body before the feature (the faces the cut
     // made, in the parting plane, are left out: they are no face of that body).
