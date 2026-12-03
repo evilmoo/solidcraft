@@ -853,7 +853,7 @@ fn half(input: &Traced, plane: &Plane, positive: bool) -> Result<Option<Traced>>
 /// The kernel's refusal to draft `which`, in the user's words where we know the cause: with
 /// Shrink, a wall that closes to nothing is an angle too steep for the body; a result that fails
 /// its check is that or the kernel's draft about the parting plane failing, so both are named.
-fn refusal(e: kernel::KernelError, method: PartingMethod, which: &str, rounds: &str, kept: &str) -> DocError {
+fn refusal(e: kernel::KernelError, method: PartingMethod, which: &str, rounds: &str, kept: &str, meeting: &str) -> DocError {
     // Only the symptom of a wall narrowed to nothing: the result fails a check its input passed.
     // Any other refusal is the kernel's own, passed on as it is.
     let why = e.to_string();
@@ -914,6 +914,13 @@ fn refusal(e: kernel::KernelError, method: PartingMethod, which: &str, rounds: &
     if method == PartingMethod::Enlarge && (why.contains("loops cross") || why.contains("crossing_loops")) {
         return DocError::Invalid(format!(
             "can't draft {which} with Enlarge: grown walls run into each other. Enlarge grows every wall by the taller side's height × tan(angle), so a short feature close to a taller wall (a boss beside a housing) can meet it. Use Shrink, or leave more room between them"
+        ));
+    }
+    // Rounds that follow the walls and meet each other (two root rounds at a gusset's corner):
+    // the kernel can't move both where they cross (Leo's K-2). Named when the kernel refuses.
+    if !meeting.is_empty() {
+        return DocError::Invalid(format!(
+            "can't draft {which}: the rounds {meeting} meet each other, and rounds that meet can't follow the drafted walls together yet: add one of them after the draft (suppress it, draft, then add it back)"
         ));
     }
     DocError::Kernel(e)
@@ -992,6 +999,26 @@ pub(crate) fn evaluate(
         };
         facing(&Plane { origin: pl.origin + n * (side * d), ..pl }, side)
     };
+    // Rounds that follow the walls and touch another round on a surface of its own (not the
+    // pieces of one round): another follower, or a fillet's round drafted as a wall. Named if
+    // the kernel then refuses (Leo's K-2: a base root round meeting a wall root round).
+    let meeting = {
+        let names = crate::naming::face_names(&mb);
+        let follower = |k: usize| face_role(&mb.body, k, n, &pl, on_plane) == Role::Refuse && follows(&mb.body, k, n, &pl, on_plane);
+        let mut pairs: Vec<String> = Vec::new();
+        for k in (0..mb.body.face_count()).filter(|&k| follower(k)) {
+            // another round it touches: one that follows too, or a fillet's round drafted as a wall
+            let round = |j: usize| follower(j) || names.get(j).is_some_and(|n| n.contains("blend("));
+            for j in kernel::face_neighbours(&mb.body, k).into_iter().filter(|&j| j != k && round(j) && (j > k || !follower(j))) {
+                if kernel::face_surface(&mb.body, k) != kernel::face_surface(&mb.body, j) {
+                    let name = |f: usize| names.get(f).map(|n| short_name(n)).unwrap_or_else(|| format!("face {f}"));
+                    pairs.push(format!("{} and {}", name(k), name(j)));
+                }
+            }
+        }
+        pairs.truncate(2);
+        pairs.join("; ")
+    };
     // The rounds a fillet added, for naming in a refusal: a few short names and the features
     // that made them ("F3:blend…, F3:blend… from RimRound").
     let rounds = {
@@ -1019,7 +1046,7 @@ pub(crate) fn evaluate(
         if walls.is_empty() {
             return Ok(Side { drafted: cut.clone(), cut, did_draft: false });
         }
-        let drafted = kernel::draft_faces(&cut.body, &walls, &neutral(side), n * side, a).map_err(|e| refusal(e, method, which, &rounds, kept))?;
+        let drafted = kernel::draft_faces(&cut.body, &walls, &neutral(side), n * side, a).map_err(|e| refusal(e, method, which, &rounds, kept, &meeting))?;
         Ok(Side { drafted: Traced::step(drafted, &[&cut]), cut, did_draft: true })
     };
     let input = mb.traced();

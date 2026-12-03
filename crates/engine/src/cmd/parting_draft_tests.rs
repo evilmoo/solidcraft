@@ -1004,3 +1004,26 @@ fn a_keep_undrafted_pick_off_the_body_is_refused() {
     let e = s.execute("solid.parting_draft", &json!({"plane": "XY", "angle": 1.5, "exclude": [[100, 100, 100]]})).expect_err("refused").to_string();
     assert!(e.contains("no face") || e.contains("Keep undrafted") || e.contains("exclude"), "{e}");
 }
+
+/// Two root rounds meeting at a gusset's corner both follow their drafted walls, and the kernel
+/// can't move both where they cross: the refusal names the two rounds and says to add one after
+/// the draft (Leo's K-2). Either root alone builds.
+#[cfg(feature = "full_round_follow")]
+#[test]
+fn root_rounds_meeting_at_a_corner_are_refused_by_name() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 120, "width": 80, "height": 10, "center": [0, 0, 5], "body_name": "Bracket", "name": "Base"}));
+    run(&mut s, "solid.box", json!({"length": 10, "width": 80, "height": 80, "center": [-55, 0, 50], "operation": "join", "targets": ["Bracket"], "name": "Wall"}));
+    run(&mut s, "sketch.create", json!({"plane": "XZ", "name": "GussetSk"}));
+    run(&mut s, "sketch.line", json!({"points": [[-50, -10], [20, -10], [-50, -80], [-50, -10]]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.extrude", json!({"distance": 8, "direction": "symmetric", "operation": "join", "targets": ["Bracket"], "name": "Gusset"}));
+    run(&mut s, "solid.fillet", json!({"edges": [[-15, 4, 10], [-50, 4, 45]], "radius": 4, "name": "Roots"}));
+    match s.execute("solid.parting_draft", &json!({"plane": "XY", "angle": 1.5})) {
+        Ok(r) => assert!(!listed(&r, "followed").is_empty(), "{r}"),
+        Err(e) => {
+            let e = e.to_string();
+            assert!(e.contains("meet each other") && e.contains("blend") && !e.contains("local operation"), "{e}");
+        }
+    }
+}
