@@ -1802,15 +1802,15 @@ fn additional_rows(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolBody)
             // A plane on a face of the part leaves one side: nothing to split, and the row says why.
             let flat_back = crate::dialogs::parting_draft_flat_back(&app.session, &d.inputs);
             let split_tip = if flat_back { tr!("ui.parting_draft.split_flat_back") } else { tr!("ui.parting_draft.split_tip") };
-            render(host, [Field::toggle("pd_split", "ui.parting_draft.split", split).enabled(!flat_back).with_help(&split_tip)]);
+            render(host, [Field::toggle("pd_split", "ui.parting_draft.split", split).enabled(!flat_back).with_help(split_tip)]);
             if *split && !flat_back {
                 let pos_tip = tr!("ui.parting_draft.pos_name_tip");
                 let neg_tip = tr!("ui.parting_draft.neg_name_tip");
                 enter |= render(
                     host,
                     [
-                        Field::text("pd_pos_name", "ui.parting_draft.pos_name", pos_name, "<body> (pos)").with_help(&pos_tip),
-                        Field::text("pd_neg_name", "ui.parting_draft.neg_name", neg_name, "<body> (neg)").with_help(&neg_tip),
+                        Field::text("pd_pos_name", "ui.parting_draft.pos_name", pos_name, "<body> (pos)").with_help(pos_tip),
+                        Field::text("pd_neg_name", "ui.parting_draft.neg_name", neg_name, "<body> (neg)").with_help(neg_tip),
                     ],
                 );
             }

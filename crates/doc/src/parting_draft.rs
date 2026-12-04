@@ -163,15 +163,16 @@ fn normal_range(b: &kernel::Body, k: usize, p: Vec3) -> Result<Option<[f64; 2]>>
         let axis = Vec3::from(axis);
         let across = p - axis * p.dot(axis);
         let len = across.len();
-        if axis.dot(p).abs() < SQUARE && len > 0.0 {
-            if let Some((at, _)) = normal_near(b, k, origin) {
-                let station = origin + axis * (at - origin).dot(axis);
-                let far = (radius + b.size()) * 1e3 / len;
-                let toward = normal_near(b, k, station + across * far).map(|(_, n)| n.dot(p).clamp(-1.0, 1.0).acos());
-                let against = normal_near(b, k, station - across * far).map(|(_, n)| n.dot(p).clamp(-1.0, 1.0).acos());
-                if let (Some(x), Some(y)) = (toward, against) {
-                    return Ok(Some([x.min(y), x.max(y)]));
-                }
+        if axis.dot(p).abs() < SQUARE
+            && len > 0.0
+            && let Some((at, _)) = normal_near(b, k, origin)
+        {
+            let station = origin + axis * (at - origin).dot(axis);
+            let far = (radius + b.size()) * 1e3 / len;
+            let toward = normal_near(b, k, station + across * far).map(|(_, n)| n.dot(p).clamp(-1.0, 1.0).acos());
+            let against = normal_near(b, k, station - across * far).map(|(_, n)| n.dot(p).clamp(-1.0, 1.0).acos());
+            if let (Some(x), Some(y)) = (toward, against) {
+                return Ok(Some([x.min(y), x.max(y)]));
             }
         }
     }
@@ -689,10 +690,10 @@ fn kept_names(doc: &Document, mb: &ModelBody, done: &BTreeMap<usize, Done>) -> S
     let mut features: Vec<String> = Vec::new();
     for n in &kept {
         let id: Option<u64> = n.strip_prefix('F').and_then(|r| r.split(|c: char| !c.is_ascii_digit()).next()).and_then(|d| d.parse().ok());
-        if let Some(f) = id.and_then(|id| doc.features.iter().find(|f| f.id == id)) {
-            if !features.contains(&f.name) {
-                features.push(f.name.clone());
-            }
+        if let Some(f) = id.and_then(|id| doc.features.iter().find(|f| f.id == id))
+            && !features.contains(&f.name)
+        {
+            features.push(f.name.clone());
         }
     }
     let more = if kept.len() > 3 { ", …" } else { "" };
@@ -1042,10 +1043,10 @@ pub(crate) fn evaluate(
         let mut features: Vec<String> = Vec::new();
         for n in &all {
             let id: Option<u64> = n.strip_prefix('F').and_then(|r| r.split(|c: char| !c.is_ascii_digit()).next()).and_then(|d| d.parse().ok());
-            if let Some(f) = id.and_then(|id| doc.features.iter().find(|f| f.id == id)) {
-                if !features.contains(&f.name) {
-                    features.push(f.name.clone());
-                }
+            if let Some(f) = id.and_then(|id| doc.features.iter().find(|f| f.id == id))
+                && !features.contains(&f.name)
+            {
+                features.push(f.name.clone());
             }
         }
         let more = if all.len() > 3 { ", …" } else { "" };
