@@ -1073,7 +1073,10 @@ pub(crate) fn evaluate(
     let cut = |positive: bool| -> Result<Traced> {
         half(&input, &pl, positive)?.ok_or_else(|| DocError::Invalid("the parting plane left nothing on one side".into()))
     };
-    let (pos_cut, neg_cut) = (cut(true)?, cut(false)?);
+    // The two cuts are independent too: made at the same time.
+    let mut cuts = kernel::map_on_threads(&[true, false], 2, |positive| cut(*positive)).into_iter();
+    let mut next_cut = || cuts.next().flatten().unwrap_or_else(|| Err(DocError::Invalid("cutting the body at the parting plane failed".into())));
+    let (pos_cut, neg_cut) = (next_cut()?, next_cut()?);
     // Each side's refusals, as faces of the body before the feature (a face the plane cuts is
     // named once, the worse of its two sides).
     let mut refused: BTreeMap<usize, Why> = BTreeMap::new();
@@ -1102,8 +1105,13 @@ pub(crate) fn evaluate(
     st.parting_drafts.insert(f.id, report(&mb, &done));
     let kept = kept_names(doc, &mb, &done);
     let (pos_keep, neg_keep) = (kept_on(&pos_cut), kept_on(&neg_cut));
-    let pos = draft_side(pos_cut, 1.0, "the walls on the pos side", &kept, &pos_keep)?;
-    let neg = draft_side(neg_cut, -1.0, "the walls on the neg side", &kept, &neg_keep)?;
+    // The two sides are independent: drafted at the same time (one after the other in the
+    // browser build), as the kernel's draft is most of the feature's time.
+    let jobs = [(pos_cut, 1.0, "the walls on the pos side", pos_keep), (neg_cut, -1.0, "the walls on the neg side", neg_keep)];
+    let mut sides = kernel::map_on_threads(&jobs, 2, |(cut, side, which, keep)| draft_side(cut.clone(), *side, which, &kept, keep)).into_iter();
+    let mut next_side = || sides.next().flatten().unwrap_or_else(|| Err(DocError::Invalid("drafting one side of the parting plane failed".into())));
+    let pos = next_side()?;
+    let neg = next_side()?;
     // The faces the plane cuts: those with a piece on each side. Only their pieces get side tags
     // (`#[F<n>:split:pos]`); a wall on one side is only tilted and keeps its name.
     let crossing: BTreeSet<usize> = pos.input_faces().intersection(&neg.input_faces()).copied().collect();
