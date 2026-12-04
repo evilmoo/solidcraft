@@ -1753,39 +1753,36 @@ fn additional_rows(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolBody)
             pattern_skip_group(app, d, host);
         }
         Kind::PartingDraft { angle, enlarge, split, pos_name, neg_name } => {
-            let row = ui.scope(|ui| expr_row(ui, "Angle", angle));
-            enter |= row.inner;
-            row.response.backing_on_hover_text(tr!("ui.parting_draft.angle_tip"));
-            let row = ui.scope(|ui| {
-                form_row(ui, "Method", |ui| {
-                    let mut i = usize::from(!*enlarge);
-                    ui_kit::segmented(ui, &mut i, &["parting_draft.method_enlarge", "parting_draft.method_shrink"], Default::default());
-                    *enlarge = i == 0;
-                })
-            });
-            row.response.backing_on_hover_text(format!(
+            enter |= render(host, [Field::expr("pd_angle", "Angle", angle, "").with_help(tr!("ui.parting_draft.angle_tip"))]);
+            let method_tip = format!(
                 "{}\n{}: {}\n{}: {}",
                 tr!("ui.parting_draft.method_tip"),
                 tr!("parting_draft.method_enlarge"),
                 tr!("ui.parting_draft.enlarge_tip"),
                 tr!("parting_draft.method_shrink"),
                 tr!("ui.parting_draft.shrink_tip")
-            ));
+            );
+            let mut method = usize::from(!*enlarge);
+            render(
+                host,
+                [Field::segments("pd_method", "Method", &mut method, &["parting_draft.method_enlarge", "parting_draft.method_shrink"], &[])
+                    .with_help(&method_tip)],
+            );
+            *enlarge = method == 0;
             // A plane on a face of the part leaves one side: nothing to split, and the row says why.
             let flat_back = crate::dialogs::parting_draft_flat_back(&app.session, &d.inputs);
-            let row = ui.add_enabled_ui(!flat_back, |ui| ui_kit::row(ui, tr!("ui.parting_draft.split"), |ui| ui_kit::checkbox(ui, "", split)));
-            if flat_back {
-                row.response.backing_on_disabled_hover_text(tr!("ui.parting_draft.split_flat_back"));
-            } else {
-                row.response.backing_on_hover_text(tr!("ui.parting_draft.split_tip"));
-            }
+            let split_tip = if flat_back { tr!("ui.parting_draft.split_flat_back") } else { tr!("ui.parting_draft.split_tip") };
+            render(host, [Field::toggle("pd_split", "ui.parting_draft.split", split).enabled(!flat_back).with_help(&split_tip)]);
             if *split && !flat_back {
-                let row = ui.scope(|ui| ui_kit::text_row(ui, "ui.parting_draft.pos_name", pos_name, "<body> (pos)").0);
-                enter |= row.inner;
-                row.response.backing_on_hover_text(tr!("ui.parting_draft.pos_name_tip"));
-                let row = ui.scope(|ui| ui_kit::text_row(ui, "ui.parting_draft.neg_name", neg_name, "<body> (neg)").0);
-                enter |= row.inner;
-                row.response.backing_on_hover_text(tr!("ui.parting_draft.neg_name_tip"));
+                let pos_tip = tr!("ui.parting_draft.pos_name_tip");
+                let neg_tip = tr!("ui.parting_draft.neg_name_tip");
+                enter |= render(
+                    host,
+                    [
+                        Field::text("pd_pos_name", "ui.parting_draft.pos_name", pos_name, "<body> (pos)").with_help(&pos_tip),
+                        Field::text("pd_neg_name", "ui.parting_draft.neg_name", neg_name, "<body> (neg)").with_help(&neg_tip),
+                    ],
+                );
             }
         }
         Kind::ScaleInk { factor, .. } => {
