@@ -873,10 +873,9 @@ fn refusal(e: kernel::KernelError, method: PartingMethod, which: &str, rounds: &
             "can't draft {which}: rounds{named} run into other rounds or faces along the drafted walls, and rounds like that can't follow a drafted wall yet: add them after the draft (suppress them, draft, then add them back)"
         ));
     }
-    let shrink_refused = matches!(
-        (method, &e),
-        (PartingMethod::Shrink, kernel::KernelError::Failed(_) | kernel::KernelError::Invalid(_) | kernel::KernelError::TooLarge(_))
-    );
+    // Any of the kernel's refusals with Shrink (the error's kind has changed between kernel
+    // versions; the words are what tell the cause).
+    let shrink_refused = method == PartingMethod::Shrink;
     if shrink_refused && why.contains("closes to nothing") {
         return DocError::Invalid(format!(
             "can't draft {which} at this angle with Shrink: a wall narrows to nothing before its far end. Use a smaller angle, or Enlarge"
@@ -900,13 +899,14 @@ fn refusal(e: kernel::KernelError, method: PartingMethod, which: &str, rounds: &
     // A drafted face Enlarge grows past a face kept where it is (a wall tapered in its sketch,
     // flush with a drafted edge below it) would need a new ledge the kernel doesn't make
     // (Leo's K-7); Shrink, which doesn't grow the parting line, builds.
-    if method == PartingMethod::Enlarge && why.contains("the edge would vanish") {
+    // (the kernel's words: "the edge would vanish", later "an edge of its offset closes to nothing")
+    if method == PartingMethod::Enlarge && (why.contains("the edge would vanish") || (why.contains("closes to nothing") && !kept.is_empty())) {
         let beside = if kept.is_empty() { "a face kept as it is beside it".to_string() } else { format!("a face kept with its taper beside it ({kept})") };
         return DocError::Invalid(format!(
             "can't draft {which} with Enlarge: a drafted face would grow past {beside}, which needs a ledge the draft doesn't make. Try Shrink, or set the tapered wall back from the edge"
         ));
     }
-    if method == PartingMethod::Enlarge && (why.contains("gap in its offset's loops") || why.contains("is not a manifold solid")) {
+    if method == PartingMethod::Enlarge && (why.contains("gap in its offset's loops") || why.contains("is not a manifold solid") || why.contains("closes to nothing")) {
         return DocError::Invalid(format!(
             "can't draft {which} with Enlarge: the kernel can't close the drafted walls around the faces kept beside them. Try Shrink"
         ));

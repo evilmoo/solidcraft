@@ -1340,7 +1340,10 @@ pub fn full_round_followers(
     drafted: &[Surface],
     draft: &Draft,
 ) -> Result<Vec<(FaceId, Surface)>> {
+    use crate::surface::implicit::AnalyticSupport;
     use crate::topology::topology_traverser::face_edges;
+    // The largest departure of |axis · pull| from 1 at which an axis counts as along the pull.
+    const AXIS_ALONG_PULL: f64 = 1e-9;
     let dir = |v: Vec3| {
         let l = v.length();
         (l > 0.0).then(|| v * (1.0 / l))
@@ -1351,7 +1354,7 @@ pub fn full_round_followers(
         }
         _ => None,
     };
-    let Some(pull) = dir(draft.pull) else {
+    let Some(pull) = dir(draft.pull()) else {
         return Ok(Vec::new());
     };
     let mut out = Vec::new();
@@ -1537,6 +1540,7 @@ pub fn full_round_followers(
 #[cfg(feature = "full_round_follow")]
 fn boss_round_follower(k: &Kernel, b: &Brep, f: FaceId, picked: &[FaceId], drafted: &[Surface]) -> Result<Option<Surface>> {
     use crate::geom::extent2d::Extent2d;
+    use crate::surface::implicit::AnalyticSupport;
     use crate::surface::torus::{Torus, TorusOptions};
     use crate::topology::topology_traverser::face_edges;
     let dir = |v: Vec3| {
@@ -1554,7 +1558,7 @@ fn boss_round_follower(k: &Kernel, b: &Brep, f: FaceId, picked: &[FaceId], draft
         return Ok(None);
     };
     let c0 = pos.origin();
-    let (major, minor) = (t.major_radius, t.minor_radius);
+    let (major, minor) = (t.major_radius(), t.minor_radius());
     let tol = 1e-7 * major.max(1.0);
     let edges = face_edges(b, f)?;
     let beside = |g: FaceId| -> Result<bool> { Ok(face_edges(b, g)?.iter().any(|e| edges.contains(e))) };
@@ -1619,7 +1623,7 @@ fn boss_round_follower(k: &Kernel, b: &Brep, f: FaceId, picked: &[FaceId], draft
     let d = t.base.anal_uv_domain;
     let margin = semi.abs() + 1.0;
     let dom = Extent2d::from_bounds(d.min.x, d.min.y - margin, d.max.x, d.max.y + margin);
-    let opts = TorusOptions { swap_uv: t.base.swap_uv, inside_out: t.inside_out, circle_nurb: None };
+    let opts = TorusOptions { swap_uv: t.base.swap_uv(), inside_out: t.inside_out(), circle_nurb: None };
     let torus = Torus::new(k, c0, pos.x_axis(), pos.y_axis(), dom, new_major, minor, opts)?;
     Ok(Some(Surface::from(torus)))
 }

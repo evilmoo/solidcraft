@@ -479,7 +479,12 @@ pub(crate) fn draft(b: &Body, at: &[Vec3], neutral: &solidcore_record::Plane, pu
     }
     let chosen = faces_under(b, at)?;
     let tol = pick_tolerance(b);
-    let pts = points(&face_points("draft", b, &chosen)?);
+    // SMLib's exact internal points; where it finds none for some face of the body (a face it
+    // can't classify a line interval into), the mesh's, which `faces_under` picked them from.
+    let pts = points(&match face_points("draft", b, &chosen) {
+        Ok(at) => at,
+        Err(_) => mesh_face_points(b, &chosen)?,
+    });
     let o = neutral.origin;
     let (r, h) = run("draft", b, None, |s| s.draft(&pts, tol, [o.x, o.y, o.z], [normal.x, normal.y, normal.z], [pull.x, pull.y, pull.z], angle))?;
     Ok(moved_faces(r, h, b, &chosen))
@@ -541,6 +546,27 @@ pub(crate) fn face_points(op: &str, b: &Body, faces: &[usize]) -> Result<Vec<Vec
         .iter()
         .zip(smlib_face)
         .map(|(f, i)| i.and_then(|i| inside.get(i).copied()).ok_or_else(|| KernelError::Failed(format!("{op}: face {f} has no point inside it"))))
+        .collect()
+}
+
+/// One point in each face `faces` of `b` for picking it again: the centroid of its largest
+/// display triangle, as [`draft`] picks the face under a point from the same mesh
+/// (`faces_under`). The fallback for [`face_points`] where SMLib finds no internal point for
+/// some face of the body (Parting Draft's cut halves, #12626).
+pub(crate) fn mesh_face_points(b: &Body, faces: &[usize]) -> Result<Vec<Vec3>> {
+    let mesh = b.mesh(&crate::MeshTolerance::chord((b.size() * 1e-3).max(1e-3)))?;
+    faces
+        .iter()
+        .map(|f| {
+            mesh.triangles
+                .iter()
+                .zip(&mesh.tri_face)
+                .filter(|(_, t)| **t as usize == *f)
+                .filter_map(|(t, _)| mesh.tri(t))
+                .max_by(|x, y| area(x).total_cmp(&area(y)))
+                .map(|[p, q, s]| (p + q + s) * (1.0 / 3.0))
+                .ok_or_else(|| KernelError::Failed(format!("draft: face {f} has no triangles")))
+        })
         .collect()
 }
 
