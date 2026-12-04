@@ -680,12 +680,7 @@ pub fn draft_faces(b: &Body, faces: &[usize], neutral: &Plane, pull: Vec3, angle
     if let Some(f) = faces.iter().find(|&&f| f >= b.face_count()) {
         return Err(crate::KernelError::Invalid(format!("draft: the body has no face {f}")));
     }
-    // SMLib's exact internal points; where it finds none for some face, the mesh's (as
-    // `draft` picks the faces from the mesh anyway).
-    let points = match crate::offset_backend::face_points("draft", b, faces) {
-        Ok(points) => points,
-        Err(_) => crate::offset_backend::mesh_face_points(b, faces)?,
-    };
+    let points = crate::offset_backend::face_points("draft", b, faces)?;
     draft(b, &points, neutral, pull, angle)
 }
 
