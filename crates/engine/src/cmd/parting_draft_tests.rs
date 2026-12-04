@@ -1005,12 +1005,13 @@ fn a_keep_undrafted_pick_off_the_body_is_refused() {
     assert!(e.contains("no face") || e.contains("Keep undrafted") || e.contains("exclude"), "{e}");
 }
 
-/// Two root rounds meeting at a gusset's corner both follow their drafted walls, and the kernel
-/// can't move both where they cross: the refusal names the two rounds and says to add one after
-/// the draft (Leo's K-2). Either root alone builds.
+/// Two root rounds meeting at a gusset's corner follow the drafted walls (Leo's K-2, #26102):
+/// the wall's root drafts as a cone and the draft takes the base's root off and puts it back.
+/// Oracle: #26171's exact build order for the same bracket, wall root drafted then base root
+/// added after, 157677.486297162 mm³ (solidcore `gusset_bracket_with_root_rounds_drafts_all_configurations`).
 #[cfg(feature = "full_round_follow")]
 #[test]
-fn root_rounds_meeting_at_a_corner_are_refused_by_name() {
+fn root_rounds_meeting_at_a_gusset_follow_the_drafted_walls() {
     let mut s = Session::default();
     run(&mut s, "solid.box", json!({"length": 120, "width": 80, "height": 10, "center": [0, 0, 5], "body_name": "Bracket", "name": "Base"}));
     run(&mut s, "solid.box", json!({"length": 10, "width": 80, "height": 80, "center": [-55, 0, 50], "operation": "join", "targets": ["Bracket"], "name": "Wall"}));
@@ -1019,11 +1020,8 @@ fn root_rounds_meeting_at_a_corner_are_refused_by_name() {
     run(&mut s, "sketch.finish", json!({}));
     run(&mut s, "solid.extrude", json!({"distance": 8, "direction": "symmetric", "operation": "join", "targets": ["Bracket"], "name": "Gusset"}));
     run(&mut s, "solid.fillet", json!({"edges": [[-15, 4, 10], [-50, 4, 45]], "radius": 4, "name": "Roots"}));
-    match s.execute("solid.parting_draft", &json!({"plane": "XY", "angle": 1.5})) {
-        Ok(r) => assert!(!listed(&r, "followed").is_empty(), "{r}"),
-        Err(e) => {
-            let e = e.to_string();
-            assert!(e.contains("meet each other") && e.contains("blend") && !e.contains("local operation"), "{e}");
-        }
-    }
+    run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": "1.5 deg", "method": "shrink"}));
+    let (v, _, _, bodies) = measure(&mut s);
+    assert_eq!(bodies, 1);
+    assert!((v - 157_677.486_297_162).abs() < 1e-6, "{v}");
 }

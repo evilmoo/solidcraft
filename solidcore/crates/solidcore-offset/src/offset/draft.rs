@@ -1421,6 +1421,23 @@ pub fn full_round_followers(
                 }
             }
         }
+        // A round that meets another curved face across its edges (another round, a wall that
+        // drafts into a cone) is left to the draft's own take-off and reblend of the rounds it
+        // follows, which handles rounds that meet (#26102): a new cylinder given here can't
+        // meet the other face's new surface.
+        let mut meets_curved = false;
+        for &g in b.face_list() {
+            if round.contains(&g) || !face_edges(b, g)?.iter().any(|e| edges.contains(e)) {
+                continue;
+            }
+            if b.face(g)?.surface.as_ref().is_some_and(|s| plane_of(s).is_none()) {
+                meets_curved = true;
+                break;
+            }
+        }
+        if meets_curved {
+            continue;
+        }
         // (the side of the axis the walls lie on, the new plane)
         let mut walls: Vec<(f64, Point3, Vec3)> = Vec::new();
         for (i, &p) in picked.iter().enumerate() {
