@@ -8875,10 +8875,15 @@ fn build_highlight_with_projection(app: &SolveApp, projection: impl FnOnce() -> 
         .as_ref()
         .filter(|d| matches!(d.kind, crate::dialogs::Kind::PartingDraft { .. }))
         .and_then(|d| d.inputs.get(2))
-        .map(|inp| inp.items.iter().filter_map(|x| match x {
-            Sel::Face { body, index, .. } => Some((body.clone(), *index)),
-            _ => None,
-        }).collect())
+        .map(|inp| {
+            inp.items
+                .iter()
+                .filter_map(|x| match x {
+                    Sel::Face { body, index, .. } => Some((body.clone(), *index)),
+                    _ => None,
+                })
+                .collect()
+        })
         .unwrap_or_default();
     if !kept_faces.is_empty() {
         sel.retain(|x| !matches!(x, Sel::Face { body, index, .. } if kept_faces.iter().any(|(b, i)| b == body && i == index)));

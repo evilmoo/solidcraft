@@ -69,11 +69,8 @@ fn parting_draft(s: &mut Session, p: &Value) -> Result<Value> {
         Some(_) => return Err(bad(cmd, "`exclude` must be a list of up to 1000 face picks (points or face names)")),
     };
     // The names asked for the two sides, normal's side first (`body_names`).
-    let asked: Vec<String> = p
-        .get("body_names")
-        .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
-        .unwrap_or_default();
+    let asked: Vec<String> =
+        p.get("body_names").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
     if asked.len() > 2 {
         return Err(bad(cmd, "`body_names` takes at most two names: the side the plane's normal points to, then the other"));
     }
@@ -103,8 +100,11 @@ fn parting_draft(s: &mut Session, p: &Value) -> Result<Value> {
     if split && !one_side {
         // A name another body already has is changed to stay unique: say so, since a later
         // feature naming it would find the other body.
-        let made: Vec<String> =
-            out.get("created_bodies").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
+        let made: Vec<String> = out
+            .get("created_bodies")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+            .unwrap_or_default();
         for (want, got) in asked.iter().zip(&made) {
             if !want.trim().is_empty() && want != got {
                 notes.push(format!("a body is already named `{want}`, so that side is named `{got}`"));

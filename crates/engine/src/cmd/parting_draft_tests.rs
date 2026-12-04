@@ -580,7 +580,11 @@ fn a_boss_off_the_parting_plane_is_refused_as_an_undercut() {
 fn a_round_joined_from_a_primitive_cylinder_follows_like_a_sketched_one() {
     let mut joined = Session::default();
     run(&mut joined, "solid.box", json!({"length": 44, "width": 40, "height": 28, "corner": [-22, -20, 0], "body_name": "Part"}));
-    run(&mut joined, "solid.cylinder", json!({"radius": 22, "height": 40, "base": [0, -20, 28], "axis": "Y", "operation": "join", "targets": ["Part"]}));
+    run(
+        &mut joined,
+        "solid.cylinder",
+        json!({"radius": 22, "height": 40, "base": [0, -20, 28], "axis": "Y", "operation": "join", "targets": ["Part"]}),
+    );
     let pieces = faces(&mut joined, "Part").iter().filter(|f| f.1.is_none()).count();
     assert_eq!(pieces, 2, "the seam cuts the round in two");
     let mut sketched = Session::default();
@@ -745,8 +749,12 @@ fn corners_rounded_in_the_sketch_follow_the_drafted_sides() {
 #[test]
 fn an_arc_tangent_to_one_wall_is_not_an_undercut() {
     let top = 24.494_897_427_831_78; // √(25² − 5²)
-    let mut s = plate_with_arc(json!([[-20, top], [-20, -20], [20, -20], [20, 0]]), [[20.0, 0.0], [0.0, top], [-5.0, 0.0]], json!([[0, top], [-20, top]]));
-    let e = s.execute("solid.parting_draft", &json!({"plane": {"origin": [0, -5, 0], "normal": [0, 1, 0]}, "angle": 1.5})).expect_err("refused").to_string();
+    let mut s =
+        plate_with_arc(json!([[-20, top], [-20, -20], [20, -20], [20, 0]]), [[20.0, 0.0], [0.0, top], [-5.0, 0.0]], json!([[0, top], [-20, top]]));
+    let e = s
+        .execute("solid.parting_draft", &json!({"plane": {"origin": [0, -5, 0], "normal": [0, 1, 0]}, "angle": 1.5}))
+        .expect_err("refused")
+        .to_string();
     assert!(!e.contains("undercut") && e.contains("can't follow"), "{e}");
 }
 
@@ -755,7 +763,8 @@ fn an_arc_tangent_to_one_wall_is_not_an_undercut() {
 /// and suggests Shrink (Leo's E-3).
 #[test]
 fn a_step_at_the_parting_line_names_the_round_and_suggests_shrink() {
-    let mut s = plate_with_arc(json!([[-20, 20], [-20, -20], [20, -20], [20, 0]]), [[20.0, 0.0], [0.0, 20.0], [0.0, 0.0]], json!([[0, 20], [-20, 20]]));
+    let mut s =
+        plate_with_arc(json!([[-20, 20], [-20, -20], [20, -20], [20, 0]]), [[20.0, 0.0], [0.0, 20.0], [0.0, 0.0]], json!([[0, 20], [-20, 20]]));
     let e = s.execute("solid.parting_draft", &json!({"plane": "XZ", "angle": 1.5})).expect_err("refused").to_string();
     assert!(e.contains("step") && e.contains("left alone") && e.contains("Try Shrink"), "{e}");
 }
@@ -767,8 +776,16 @@ fn a_step_at_the_parting_line_names_the_round_and_suggests_shrink() {
 fn enlarge_walls_that_grow_into_each_other_are_refused_with_what_to_do() {
     let mut s = Session::default();
     run(&mut s, "solid.box", json!({"length": 120, "width": 80, "height": 6, "corner": [-60, -40, 0], "body_name": "Cover", "name": "Flange"}));
-    run(&mut s, "solid.box", json!({"length": 100, "width": 60, "height": 30, "corner": [-50, -30, 6], "operation": "join", "targets": ["Cover"], "name": "Housing"}));
-    run(&mut s, "solid.cylinder", json!({"radius": 5, "height": 5, "base": [54, 34, 6], "axis": "Z", "operation": "join", "targets": ["Cover"], "name": "BoltBoss"}));
+    run(
+        &mut s,
+        "solid.box",
+        json!({"length": 100, "width": 60, "height": 30, "corner": [-50, -30, 6], "operation": "join", "targets": ["Cover"], "name": "Housing"}),
+    );
+    run(
+        &mut s,
+        "solid.cylinder",
+        json!({"radius": 5, "height": 5, "base": [54, 34, 6], "axis": "Z", "operation": "join", "targets": ["Cover"], "name": "BoltBoss"}),
+    );
     let e = s.execute("solid.parting_draft", &json!({"plane": "XY", "angle": 1.5})).expect_err("refused").to_string();
     assert!(e.contains("with Enlarge") && e.contains("Shrink") && !e.contains("resolve_crossing_loops"), "{e}");
     run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 1.5, "method": "shrink"}));
@@ -819,7 +836,10 @@ fn split_names_that_cannot_be_used_are_reported() {
     let r = run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 1, "split": true, "body": "Part", "body_names": ["Q", "R"]}));
     assert!(r["warning"].as_str().is_some_and(|w| w.contains("already named `Q`")), "{r}");
     let mut s = block(-5.0, 5.0);
-    let e = s.execute("solid.parting_draft", &json!({"plane": "XY", "angle": 1, "split": true, "body_names": ["A", "B", "C"]})).expect_err("refused").to_string();
+    let e = s
+        .execute("solid.parting_draft", &json!({"plane": "XY", "angle": 1, "split": true, "body_names": ["A", "B", "C"]}))
+        .expect_err("refused")
+        .to_string();
     assert!(e.contains("at most two names"), "{e}");
     let r = run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 1, "body_names": ["A", "B"]}));
     assert!(r["warning"].as_str().is_some_and(|w| w.contains("is for split")), "{r}");
@@ -837,7 +857,10 @@ fn a_lean_back_under_a_hundredth_of_a_degree_is_not_an_undercut() {
     run(&mut s, "sketch.arc.three_point", json!({"start": [20, 0], "through": [12.678, 17.678], "end": [0, 24.495]}));
     run(&mut s, "sketch.finish", json!({}));
     run(&mut s, "solid.extrude", json!({"distance": 10, "operation": "new", "name": "Plate"}));
-    let e = s.execute("solid.parting_draft", &json!({"plane": {"origin": [0, -5, 0], "normal": [0, 1, 0]}, "angle": 1.5})).expect_err("refused").to_string();
+    let e = s
+        .execute("solid.parting_draft", &json!({"plane": {"origin": [0, -5, 0], "normal": [0, 1, 0]}, "angle": 1.5}))
+        .expect_err("refused")
+        .to_string();
     assert!(!e.contains("undercut") && e.contains("can't follow"), "{e}");
 }
 
@@ -889,7 +912,6 @@ fn a_side_within_the_threshold_of_square_is_refused_with_what_to_do() {
     assert!(e.contains("within 0.01° of square") && e.contains("square them up") && !e.contains("undercut"), "{e}");
 }
 
-
 /// A square window through a wall across the pull is closed inside one side: its top faces back
 /// at the parting plane over the window's floor, an undercut needing a core, like a round hole
 /// there (Leo's W-A). A pocket cut from the parting face stays open to it and drafts.
@@ -897,11 +919,19 @@ fn a_side_within_the_threshold_of_square_is_refused_with_what_to_do() {
 fn a_window_through_a_wall_is_an_undercut_but_a_pocket_from_the_parting_face_is_not() {
     let mut s = Session::default();
     run(&mut s, "solid.box", json!({"length": 60, "width": 10, "height": 50, "center": [0, 0, 25], "body_name": "Wall"}));
-    run(&mut s, "solid.box", json!({"length": 20, "width": 10, "height": 20, "center": [0, 0, 25], "operation": "cut", "targets": ["Wall"], "name": "Window"}));
+    run(
+        &mut s,
+        "solid.box",
+        json!({"length": 20, "width": 10, "height": 20, "center": [0, 0, 25], "operation": "cut", "targets": ["Wall"], "name": "Window"}),
+    );
     let e = s.execute("solid.parting_draft", &json!({"plane": "XY", "angle": 1.5})).expect_err("refused").to_string();
     assert!(e.contains("undercut") && e.contains("Window"), "{e}");
     let mut s = block(0.0, 20.0);
-    run(&mut s, "solid.box", json!({"length": 20, "width": 10, "height": 5, "corner": [-10, -5, 0], "operation": "cut", "targets": ["Part"], "name": "Pocket"}));
+    run(
+        &mut s,
+        "solid.box",
+        json!({"length": 20, "width": 10, "height": 5, "corner": [-10, -5, 0], "operation": "cut", "targets": ["Part"], "name": "Pocket"}),
+    );
     let r = run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 1.5}));
     assert!(listed(&r, "left_alone").iter().any(|n| n.starts_with("F2")), "the pocket's ceiling is left alone: {r}");
 }
@@ -914,7 +944,11 @@ fn a_window_through_a_wall_is_an_undercut_but_a_pocket_from_the_parting_face_is_
 fn a_rim_round_stopped_by_an_ear_is_refused_by_name() {
     let mut s = Session::default();
     run(&mut s, "solid.cylinder", json!({"radius": 80, "height": 12, "base": [0, 0, 0], "axis": "Z", "body_name": "Cover"}));
-    run(&mut s, "solid.box", json!({"length": 20, "width": 24, "height": 12, "center": [85, 0, 6], "operation": "join", "targets": ["Cover"], "name": "Ear"}));
+    run(
+        &mut s,
+        "solid.box",
+        json!({"length": 20, "width": 24, "height": 12, "center": [85, 0, 6], "operation": "join", "targets": ["Cover"], "name": "Ear"}),
+    );
     run(&mut s, "solid.fillet", json!({"edges": [[-80, 0, 12]], "radius": 2, "name": "RimRound"}));
     match s.execute("solid.parting_draft", &json!({"plane": "XY", "angle": 1.5, "method": "shrink"})) {
         Ok(r) => assert!(listed(&r, "followed").iter().any(|n| n.contains("blend")), "{r}"),
@@ -978,7 +1012,11 @@ fn cylinder_radii(s: &mut Session, body: &str) -> Vec<f64> {
 fn a_kept_bore_stays_as_drawn() {
     for (z0, z1) in [(0.0, 20.0), (-10.0, 10.0)] {
         let mut s = block(z0, z1);
-        run(&mut s, "solid.cylinder", json!({"radius": 5, "height": 60, "base": [0, 0, -30], "axis": "Z", "operation": "cut", "targets": ["Part"], "name": "Bore"}));
+        run(
+            &mut s,
+            "solid.cylinder",
+            json!({"radius": 5, "height": 60, "base": [0, 0, -30], "axis": "Z", "operation": "cut", "targets": ["Part"], "name": "Bore"}),
+        );
         let r = run(&mut s, "solid.parting_draft", json!({"plane": "XY", "angle": 1.5, "exclude": [[5, 0, (z0 + z1) / 2.0 + 1.0]]}));
         assert!(listed(&r, "kept").iter().any(|n| n.starts_with("F2")), "{r}");
         assert_eq!(listed(&r, "drafted").len(), 4, "the four sides: {r}");
@@ -1014,7 +1052,11 @@ fn a_keep_undrafted_pick_off_the_body_is_refused() {
 fn root_rounds_meeting_at_a_gusset_follow_the_drafted_walls() {
     let mut s = Session::default();
     run(&mut s, "solid.box", json!({"length": 120, "width": 80, "height": 10, "center": [0, 0, 5], "body_name": "Bracket", "name": "Base"}));
-    run(&mut s, "solid.box", json!({"length": 10, "width": 80, "height": 80, "center": [-55, 0, 50], "operation": "join", "targets": ["Bracket"], "name": "Wall"}));
+    run(
+        &mut s,
+        "solid.box",
+        json!({"length": 10, "width": 80, "height": 80, "center": [-55, 0, 50], "operation": "join", "targets": ["Bracket"], "name": "Wall"}),
+    );
     run(&mut s, "sketch.create", json!({"plane": "XZ", "name": "GussetSk"}));
     run(&mut s, "sketch.line", json!({"points": [[-50, -10], [20, -10], [-50, -80], [-50, -10]]}));
     run(&mut s, "sketch.finish", json!({}));

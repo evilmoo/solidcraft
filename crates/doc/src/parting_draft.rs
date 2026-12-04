@@ -229,7 +229,9 @@ fn tangent_to_a_drafted_wall(b: &kernel::Body, k: usize, n: Vec3, plane: &Plane,
         (Some(FaceSurface::Torus { center, axis, major, minor }), Some(FaceSurface::Cylinder { origin, axis: ca, radius })) => {
             let axis = Vec3::from(axis);
             let off = origin - center;
-            Vec3::from(ca).cross(axis).len() < SQUARE && (off - axis * off.dot(axis)).len() < 1e-7 * major.max(1.0) && near((major - radius).abs(), minor)
+            Vec3::from(ca).cross(axis).len() < SQUARE
+                && (off - axis * off.dot(axis)).len() < 1e-7 * major.max(1.0)
+                && near((major - radius).abs(), minor)
         }
         (Some(FaceSurface::Torus { center, axis, minor, .. }), Some(FaceSurface::Plane { normal, point })) => {
             let axis = Vec3::from(axis);
@@ -589,11 +591,19 @@ fn refusal_message(doc: &Document, mb: &ModelBody, refused: &[(usize, Why)], ang
                 },
             ),
             Why::KeptTangent => (
-                if one { "is kept undrafted but is tangent to a drafted wall, so it can't stay as drawn" } else { "are kept undrafted but are tangent to a drafted wall, so they can't stay as drawn" },
+                if one {
+                    "is kept undrafted but is tangent to a drafted wall, so it can't stay as drawn"
+                } else {
+                    "are kept undrafted but are tangent to a drafted wall, so they can't stay as drawn"
+                },
                 "take them out of Keep undrafted, or keep the walls they touch too".to_string(),
             ),
             Why::NearlySquare => (
-                if one { "is within 0.01° of square to the pull, but not exactly" } else { "are within 0.01° of square to the pull, but not exactly" },
+                if one {
+                    "is within 0.01° of square to the pull, but not exactly"
+                } else {
+                    "are within 0.01° of square to the pull, but not exactly"
+                },
                 "the draft takes walls exactly along the pull: square them up where they're made (their sketch)".to_string(),
             ),
             Why::Unproved => ("can't be checked for draft", "draft the faces by hand".to_string()),
@@ -901,12 +911,15 @@ fn refusal(e: kernel::KernelError, method: PartingMethod, which: &str, rounds: &
     // (Leo's K-7); Shrink, which doesn't grow the parting line, builds.
     // (the kernel's words: "the edge would vanish", later "an edge of its offset closes to nothing")
     if method == PartingMethod::Enlarge && (why.contains("the edge would vanish") || (why.contains("closes to nothing") && !kept.is_empty())) {
-        let beside = if kept.is_empty() { "a face kept as it is beside it".to_string() } else { format!("a face kept with its taper beside it ({kept})") };
+        let beside =
+            if kept.is_empty() { "a face kept as it is beside it".to_string() } else { format!("a face kept with its taper beside it ({kept})") };
         return DocError::Invalid(format!(
             "can't draft {which} with Enlarge: a drafted face would grow past {beside}, which needs a ledge the draft doesn't make. Try Shrink, or set the tapered wall back from the edge"
         ));
     }
-    if method == PartingMethod::Enlarge && (why.contains("gap in its offset's loops") || why.contains("is not a manifold solid") || why.contains("closes to nothing")) {
+    if method == PartingMethod::Enlarge
+        && (why.contains("gap in its offset's loops") || why.contains("is not a manifold solid") || why.contains("closes to nothing"))
+    {
         return DocError::Invalid(format!(
             "can't draft {which} with Enlarge: the kernel can't close the drafted walls around the faces kept beside them. Try Shrink"
         ));
@@ -963,9 +976,10 @@ pub(crate) fn evaluate(
     let pick_tol = (mb.body.size() * 1e-4).max(1e-4);
     let mut kept_input: BTreeSet<usize> = BTreeSet::new();
     for &at in exclude {
-        let k = mb.body.face_at(at, pick_tol).ok_or_else(|| {
-            DocError::Invalid(format!("Keep undrafted: no face of the body at [{:.3}, {:.3}, {:.3}]", at.x, at.y, at.z))
-        })?;
+        let k = mb
+            .body
+            .face_at(at, pick_tol)
+            .ok_or_else(|| DocError::Invalid(format!("Keep undrafted: no face of the body at [{:.3}, {:.3}, {:.3}]", at.x, at.y, at.z)))?;
         kept_input.insert(k);
     }
     // The kept faces of a side cut from it (faces from a kept face of the body).
@@ -1046,7 +1060,8 @@ pub(crate) fn evaluate(
         if walls.is_empty() {
             return Ok(Side { drafted: cut.clone(), cut, did_draft: false });
         }
-        let drafted = kernel::draft_faces(&cut.body, &walls, &neutral(side), n * side, a).map_err(|e| refusal(e, method, which, &rounds, kept, &meeting))?;
+        let drafted =
+            kernel::draft_faces(&cut.body, &walls, &neutral(side), n * side, a).map_err(|e| refusal(e, method, which, &rounds, kept, &meeting))?;
         Ok(Side { drafted: Traced::step(drafted, &[&cut]), cut, did_draft: true })
     };
     let input = mb.traced();
@@ -1158,8 +1173,11 @@ pub(crate) fn evaluate(
         // Faces left alone at the parting line (natural draft) don't move, while the walls they
         // meet on the other side do: name them, and what to try.
         let names = crate::naming::face_names(&mb);
-        let still: Vec<String> =
-            done.iter().filter(|(_, d)| **d == Done::NaturalDraft).map(|(&k, _)| short_name(&names.get(k).cloned().unwrap_or_else(|| format!("face {k}")))).collect();
+        let still: Vec<String> = done
+            .iter()
+            .filter(|(_, d)| **d == Done::NaturalDraft)
+            .map(|(&k, _)| short_name(&names.get(k).cloned().unwrap_or_else(|| format!("face {k}"))))
+            .collect();
         let at = if still.is_empty() {
             String::new()
         } else {
@@ -1169,7 +1187,9 @@ pub(crate) fn evaluate(
             PartingMethod::Enlarge => "Try Shrink, which keeps the walls' size at the parting line, or move the parting plane",
             PartingMethod::Shrink => "Move the parting plane",
         };
-        return Err(DocError::Invalid(format!("the two sides don't meet on the same outline at the parting line: the draft would leave a step{at}. {try_this}")));
+        return Err(DocError::Invalid(format!(
+            "the two sides don't meet on the same outline at the parting line: the draft would leave a step{at}. {try_this}"
+        )));
     }
     if let Some(slot) = st.bodies.get_mut(i) {
         *slot = mb.remade(joined);

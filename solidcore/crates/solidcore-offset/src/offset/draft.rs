@@ -1382,28 +1382,31 @@ pub fn full_round_followers(
         // The round's edges: those of `f` and of every face on the same cylinder reached from
         // it across shared edges (a primitive cylinder's seam can cut one round in two, each
         // piece beside one wall), so each piece finds both walls and all take the same cylinder.
-        let same_cylinder = |g: FaceId| -> Result<bool> {
-            if picked.contains(&g) {
-                return Ok(false);
-            }
-            let Some(s) = b.face(g)?.surface.as_ref() else {
-                return Ok(false);
+        let same_cylinder =
+            |g: FaceId| -> Result<bool> {
+                if picked.contains(&g) {
+                    return Ok(false);
+                }
+                let Some(s) = b.face(g)?.surface.as_ref() else {
+                    return Ok(false);
+                };
+                let Some(AnalyticSupport::Cylinder {
+                    placement: pg,
+                    radius: rg,
+                }) = AnalyticSupport::of(s)
+                else {
+                    return Ok(false);
+                };
+                let Some(ag) = dir(pg.x_axis().cross(pg.y_axis())) else {
+                    return Ok(false);
+                };
+                let off = pg.origin() - a0;
+                let across = off - axis * off.dot(axis);
+                let tol = 1e-7 * radius.max(1.0);
+                Ok(ag.cross(axis).length() < 1e-9
+                    && (rg - radius).abs() < tol
+                    && across.length() < tol)
             };
-            let Some(AnalyticSupport::Cylinder {
-                placement: pg,
-                radius: rg,
-            }) = AnalyticSupport::of(s)
-            else {
-                return Ok(false);
-            };
-            let Some(ag) = dir(pg.x_axis().cross(pg.y_axis())) else {
-                return Ok(false);
-            };
-            let off = pg.origin() - a0;
-            let across = off - axis * off.dot(axis);
-            let tol = 1e-7 * radius.max(1.0);
-            Ok(ag.cross(axis).length() < 1e-9 && (rg - radius).abs() < tol && across.length() < tol)
-        };
         let mut round = vec![f];
         let mut edges = face_edges(b, f)?;
         let mut grew = true;
@@ -1430,7 +1433,11 @@ pub fn full_round_followers(
             if round.contains(&g) || !face_edges(b, g)?.iter().any(|e| edges.contains(e)) {
                 continue;
             }
-            if b.face(g)?.surface.as_ref().is_some_and(|s| plane_of(s).is_none()) {
+            if b.face(g)?
+                .surface
+                .as_ref()
+                .is_some_and(|s| plane_of(s).is_none())
+            {
                 meets_curved = true;
                 break;
             }
@@ -1482,7 +1489,12 @@ pub fn full_round_followers(
         }
         let (e1, (o1, n1), (o2, n2), keep_radius) = match (&walls[..], &fixed[..]) {
             // the tip faces away from the walls
-            ([(s1, o1, n1), (s2, o2, n2)], _) => (if s1 + s2 < 0.0 { pull } else { pull * -1.0 }, (*o1, *n1), (*o2, *n2), false),
+            ([(s1, o1, n1), (s2, o2, n2)], _) => (
+                if s1 + s2 < 0.0 { pull } else { pull * -1.0 },
+                (*o1, *n1),
+                (*o2, *n2),
+                false,
+            ),
             ([(_, o1, n1)], [(o2, n2)]) => (pull, (*o1, *n1), (*o2, *n2), true),
             _ => continue,
         };
@@ -1494,7 +1506,15 @@ pub fn full_round_followers(
         let (r1, b1) = row(o1, n1);
         let (r2, b2) = row(o2, n2);
         // the third condition: the tip keeps its height, or (a corner) the radius stays
-        let m = [r1, r2, if keep_radius { [0.0, 0.0, 1.0] } else { [1.0, 0.0, 1.0] }];
+        let m = [
+            r1,
+            r2,
+            if keep_radius {
+                [0.0, 0.0, 1.0]
+            } else {
+                [1.0, 0.0, 1.0]
+            },
+        ];
         let rhs = [b1, b2, radius];
         let det3 = |m: &[[f64; 3]; 3]| {
             m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
@@ -1555,7 +1575,13 @@ pub fn full_round_followers(
 ///
 /// Those of the topology reads and of the torus's construction.
 #[cfg(feature = "full_round_follow")]
-fn boss_round_follower(k: &Kernel, b: &Brep, f: FaceId, picked: &[FaceId], drafted: &[Surface]) -> Result<Option<Surface>> {
+fn boss_round_follower(
+    k: &Kernel,
+    b: &Brep,
+    f: FaceId,
+    picked: &[FaceId],
+    drafted: &[Surface],
+) -> Result<Option<Surface>> {
     use crate::geom::extent2d::Extent2d;
     use crate::surface::implicit::AnalyticSupport;
     use crate::surface::torus::{Torus, TorusOptions};
@@ -1578,7 +1604,8 @@ fn boss_round_follower(k: &Kernel, b: &Brep, f: FaceId, picked: &[FaceId], draft
     let (major, minor) = (t.major_radius(), t.minor_radius());
     let tol = 1e-7 * major.max(1.0);
     let edges = face_edges(b, f)?;
-    let beside = |g: FaceId| -> Result<bool> { Ok(face_edges(b, g)?.iter().any(|e| edges.contains(e))) };
+    let beside =
+        |g: FaceId| -> Result<bool> { Ok(face_edges(b, g)?.iter().any(|e| edges.contains(e))) };
     // the drafted side: (old tube's offset from it, its new cone)
     let mut side = None;
     for (i, &p) in picked.iter().enumerate() {
@@ -1596,7 +1623,12 @@ fn boss_round_follower(k: &Kernel, b: &Brep, f: FaceId, picked: &[FaceId], draft
         if !coaxial || ((major - radius).abs() - minor).abs() > tol || !beside(p)? {
             continue;
         }
-        let Some(AnalyticSupport::Cone { placement: cp, base_radius, semi_angle_deg }) = drafted.get(i).and_then(AnalyticSupport::of) else {
+        let Some(AnalyticSupport::Cone {
+            placement: cp,
+            base_radius,
+            semi_angle_deg,
+        }) = drafted.get(i).and_then(AnalyticSupport::of)
+        else {
             continue;
         };
         side = Some((major - radius, cp, base_radius, semi_angle_deg));
@@ -1620,7 +1652,10 @@ fn boss_round_follower(k: &Kernel, b: &Brep, f: FaceId, picked: &[FaceId], draft
         let Some(pn) = dir(placement.x_axis().cross(placement.y_axis())) else {
             continue;
         };
-        if pn.cross(axis).length() < 1e-9 && ((placement.origin() - c0).dot(axis).abs() - minor).abs() < tol && beside(g)? {
+        if pn.cross(axis).length() < 1e-9
+            && ((placement.origin() - c0).dot(axis).abs() - minor).abs() < tol
+            && beside(g)?
+        {
             top = true;
             break;
         }
@@ -1640,7 +1675,20 @@ fn boss_round_follower(k: &Kernel, b: &Brep, f: FaceId, picked: &[FaceId], draft
     let d = t.base.anal_uv_domain;
     let margin = semi.abs() + 1.0;
     let dom = Extent2d::from_bounds(d.min.x, d.min.y - margin, d.max.x, d.max.y + margin);
-    let opts = TorusOptions { swap_uv: t.base.swap_uv(), inside_out: t.inside_out(), circle_nurb: None };
-    let torus = Torus::new(k, c0, pos.x_axis(), pos.y_axis(), dom, new_major, minor, opts)?;
+    let opts = TorusOptions {
+        swap_uv: t.base.swap_uv(),
+        inside_out: t.inside_out(),
+        circle_nurb: None,
+    };
+    let torus = Torus::new(
+        k,
+        c0,
+        pos.x_axis(),
+        pos.y_axis(),
+        dom,
+        new_major,
+        minor,
+        opts,
+    )?;
     Ok(Some(Surface::from(torus)))
 }
