@@ -420,7 +420,7 @@ mod tests {
         assert_eq!((lies(Lie::Along), lies(Lie::Across)), (4, 2), "{facts:?}");
         let holes: Vec<_> = facts.iter().filter(|f| f.shape == Shape::Cylinder).collect();
         assert!(!holes.is_empty() && holes.iter().all(|f| f.lie == Lie::RoundAcross && f.catch == Catch::Hole), "{holes:?}");
-        assert_eq!(crate::pull_side::faces_on_pull_plane(&holed, &pull).unwrap(), 1);
+        assert_eq!(crate::pull_side::faces_on_pull_plane(&holed, &pull).unwrap().count, 1);
         let none = Pull { direction: Vec3::ZERO, ..pull };
         assert!(crate::pull_side::pull_side_facts(&holed, &none).is_err());
         assert!(crate::pull_side::faces_on_pull_plane(&holed, &none).is_err());

@@ -81,7 +81,7 @@ pub trait Measures: Backend {
     /// and the faces it is tangent to ([`crate::pull_side::FaceFacts`]). Exact, from the faces'
     /// surfaces; never a mesh.
     fn pull_side_facts(&self, body: &Self::Form, pull: &crate::pull_side::Pull) -> Result<Vec<crate::pull_side::FaceFacts>, Self::Error>;
-    /// How many faces of `body` are planes lying in the plane `pull` starts from; refused for a
+    /// The faces of `body` in the plane `pull` starts from, by the way each faces; refused for a
     /// pull with no direction, as [`Measures::pull_side_facts`] refuses it.
-    fn faces_on_pull_plane(&self, body: &Self::Form, pull: &crate::pull_side::Pull) -> Result<usize, Self::Error>;
+    fn faces_on_pull_plane(&self, body: &Self::Form, pull: &crate::pull_side::Pull) -> Result<crate::pull_side::PlaneFaces, Self::Error>;
 }

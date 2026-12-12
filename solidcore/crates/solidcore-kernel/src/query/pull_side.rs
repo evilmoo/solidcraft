@@ -16,7 +16,7 @@
 //! | Rust | Upstream |
 //! |------|----------|
 //! | [`faces_on_side`], [`FaceFacts`], [`Catch`], [`Tangent`], [`Pull`], [`Face`] | (none) |
-//! | [`lie`], [`Lie`], [`Shape`], [`faces_on_plane`], [`full_round`] | (none) |
+//! | [`lie`], [`Lie`], [`Shape`], [`faces_on_plane`], [`faces_in_plane`], [`InPlane`], [`full_round`] | (none) |
 //!
 //! Deviations: no upstream counterpart.
 
@@ -274,6 +274,72 @@ pub fn faces_on_plane(
         })
         .count();
     Some(count)
+}
+
+/// The faces of a body in the plane a pull starts from ([`faces_in_plane`]), by the way each
+/// faces: its outward normal along the pull (a face of the side behind the plane, looking across
+/// it), against it (a face of the side the pull leaves from), or not read (no normal found where
+/// it was asked).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct InPlane {
+    /// Faces whose outward normal looks along the pull.
+    pub along: usize,
+    /// Faces whose outward normal looks against it.
+    pub against: usize,
+    /// Faces in the plane whose outward normal the kernel gave no answer for.
+    pub unread: usize,
+}
+
+impl InPlane {
+    /// Every face in the plane.
+    #[must_use]
+    pub const fn count(&self) -> usize {
+        self.along + self.against + self.unread
+    }
+}
+
+/// The faces of `faces` (a body's, with their surfaces) in the plane `pull` starts from, as
+/// [`faces_on_plane`] finds them over the body's box, by the way each faces ([`InPlane`]): its
+/// outward normal at its point nearest its plane's given point, exactly from its surface. `None`
+/// for a pull with no direction or a number that is not finite. A cancel stops it between
+/// faces.
+///
+/// # Errors
+///
+/// Those of the body's box ([`brep_bounding_box`]), of the closest point and normal on a face
+/// (where the kernel finds no answer about the geometry, the face is [`InPlane::unread`]), and a
+/// cancel.
+pub fn faces_in_plane(
+    k: &mut Kernel,
+    b: &mut Brep,
+    faces: &[Face],
+    pull: &Pull,
+) -> Result<Option<InPlane>> {
+    let Some(pull) = pull.unit() else {
+        return Ok(None);
+    };
+    let region = brep_bounding_box(k, b, false)?;
+    let parting = Analytic::Plane {
+        point: pull.origin,
+        normal: pull.direction,
+    };
+    let mut out = InPlane::default();
+    for face in faces {
+        k.check_cancelled(OP)?;
+        let Some(plane @ Analytic::Plane { point, .. }) = face.surface.as_ref() else {
+            continue;
+        };
+        if !same_plane(plane, &parting, pull.on_plane, &region) {
+            continue;
+        }
+        let along = normal_near(k, b, face.face, *point)?.map(|(_, n)| n.dot(pull.direction));
+        match along {
+            Some(d) if d > 0.0 => out.along += 1,
+            Some(d) if d < 0.0 => out.against += 1,
+            _ => out.unread += 1,
+        }
+    }
+    Ok(Some(out))
 }
 
 /// Whether two lengths agree within the record's tolerance for tangency.

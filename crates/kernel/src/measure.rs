@@ -177,11 +177,11 @@ pub fn pull_side_facts(b: &Body, pull: &Pull) -> Result<Vec<FaceFacts>> {
     }
 }
 
-/// How many faces of `b` are planes lying in the plane `pull` starts from.
+/// The faces of `b` in the plane `pull` starts from, by the way each faces.
 ///
 /// # Errors
 /// A build without a kernel.
-pub fn faces_on_pull_plane(b: &Body, pull: &Pull) -> Result<usize> {
+pub fn faces_on_pull_plane(b: &Body, pull: &Pull) -> Result<crate::pull_side::PlaneFaces> {
     match which(OpKind::Measure) {
         #[cfg(feature = "solidcore")]
         Which::Solidcore => Solidcore.faces_on_pull_plane(b, pull),
