@@ -95,7 +95,7 @@ pub struct FaceFacts {
     /// before it), so faces on one plane share it; `None` for any other surface, and when the
     /// kernel gives no box for the body.
     pub plane: Option<usize>,
-    /// A cylinder tangent to two parallel planes on opposite sides of it: a full-round end, not
-    /// a corner round.
+    /// A cylinder tangent to two parallel planes on opposite sides of it that it meets along
+    /// edges: a full-round end, not a corner round.
     pub full_round: bool,
 }

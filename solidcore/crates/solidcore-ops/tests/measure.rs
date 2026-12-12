@@ -2212,6 +2212,20 @@ fn pull_side_finds_each_face_s_facts_on_a_block() {
         faces.iter().all(|f| f.catch != Catch::Overhang),
         "{faces:?}"
     );
+    // A window 0.01 mm high, narrower than the 0.014 mm a ray offset under the ceiling would
+    // have skipped: its floor still holds the ceiling up as an overhang.
+    let slit = make_box([6.99, -6000.0, -5.0], [0.01, 12000.0, 10.0]).unwrap();
+    let b = boolean(big(), slit, BooleanOp::Subtract).unwrap().unwrap();
+    let (record, order) = b.to_record().unwrap();
+    let surfaces = analytic_surfaces(&b, &record, &order);
+    let faces = b.pull_side(&order, &surfaces, &wide).unwrap().faces;
+    let ceiling = surfaces.iter().position(|s| {
+        matches!(s, Some(solidcore_ops::face_surface::Analytic::Plane { normal, point }) if normal[0] < -0.99 && (point[0] - 7.0).abs() < 1e-9)
+    });
+    assert!(
+        ceiling.is_some_and(|f| faces.get(f).is_some_and(|x| x.catch == Catch::Overhang)),
+        "{ceiling:?} {faces:?}"
+    );
     // A window whose floor lies just behind the plane (x = -0.005, nearer than the 0.014 mm the
     // ray starts under the ceiling): the ray meets the floor, but behind the plane, so the
     // window still opens onto it.
@@ -2268,4 +2282,27 @@ fn pull_side_finds_each_face_s_facts_on_a_block() {
         ..pull
     };
     assert!(b.pull_side(&order, &surfaces, &none).is_err());
+    // a surface for each face, no fewer and no more
+    let short = surfaces.get(..5).unwrap();
+    assert!(b.pull_side(&order, short, &pull).is_err());
+    assert!(b.faces_on_plane(&order, short, &pull).is_err());
+
+    // The faces in the plane the pull starts from, over the body: the block's end at x = 0 when
+    // it starts there, none when it is moved off
+    let at_zero = make_box([0.0, -15.0, -10.0], [20.0, 30.0, 20.0]).unwrap();
+    let (record, order) = at_zero.to_record().unwrap();
+    let surfaces = analytic_surfaces(&at_zero, &record, &order);
+    let on = at_zero.faces_on_plane(&order, &surfaces, &pull).unwrap();
+    assert_eq!(on.count, Some(1));
+    let off = make_box([0.001, -15.0, -10.0], [20.0, 30.0, 20.0]).unwrap();
+    let (record, order) = off.to_record().unwrap();
+    let surfaces = analytic_surfaces(&off, &record, &order);
+    assert_eq!(
+        off.faces_on_plane(&order, &surfaces, &pull).unwrap().count,
+        Some(0)
+    );
+    assert_eq!(
+        off.faces_on_plane(&order, &surfaces, &none).unwrap().count,
+        None
+    );
 }
