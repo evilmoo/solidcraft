@@ -1433,8 +1433,8 @@ fn to_local_unchecked(s: &Session, id: &str, params: &Value) -> crate::Result<Op
     // A Parting Draft drafts the body before it, named or not: after Split body made two (the
     // named body is gone, its sides renamed), the body and its frame come from the state before
     // the feature.
-    let implicit_parting = params.get("command").and_then(Value::as_str) == Some("solid.parting_draft");
-    let pick_input = if id == "timeline.redefine" && (grouped_thread.is_some() || split_name_edit || implicit_parting) {
+    let parting_redefine = params.get("command").and_then(Value::as_str) == Some("solid.parting_draft");
+    let pick_input = if id == "timeline.redefine" && (grouped_thread.is_some() || split_name_edit || parting_redefine) {
         edit_target().map(|feature| s.model.state_before(feature.id))
     } else {
         None

@@ -10507,16 +10507,8 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                 Some(saved) => saved.clone(),
                 None => {
                     need(0, "the parting plane")?;
-                    // An origin plane picked is the one shown, as Mirror takes it: the design's XY
-                    // in a moved component is not that component's own XY.
-                    let target = d.editing.and_then(|(id, _)| s.doc.feature(id)).map(|f| f.component).unwrap_or(s.active_component);
-                    match sels(d, 0).first() {
-                        Some(Sel::Plane { name, feature }) => {
-                            Some(shown_origin_plane_for(app, name, target).unwrap_or_else(|| json!(Sel::pick_key(name, *feature))))
-                        }
-                        sel => plane_value(s, sel),
-                    }
-                    .ok_or("the parting plane must be a plane or a planar face")?
+                    parting_draft_picked_plane(app, &d.inputs, d.editing.map(|(id, _)| id))
+                        .ok_or("the parting plane must be a plane or a planar face")?
                 }
             };
             let mut p = json!({"plane": plane, "angle": angle, "method": if *enlarge { "enlarge" } else { "shrink" }});
@@ -13079,19 +13071,33 @@ fn geo_sel(s: &Session, g: &solidcraft_engine::doc::construct::GeoRef) -> Option
     }
 }
 
-/// Whether Parting Draft's picked plane only touches its body (a flat-back pattern): then there
-/// is one side, and Split body has nothing to split.
-pub(crate) fn parting_draft_flat_back(s: &Session, inputs: &[SelInput], saved: Option<&Value>) -> bool {
+/// Parting Draft's picked plane (`inputs`' first pick) as its command takes it; `None` with
+/// none picked. An origin plane picked is the one shown, as Mirror takes it: the design's XY in a
+/// moved component is not that component's own XY. `editing`, the feature being edited.
+fn parting_draft_picked_plane(app: &SolveApp, inputs: &[SelInput], editing: Option<u64>) -> Option<Value> {
+    let s = &app.session;
+    let target = editing.and_then(|id| s.doc.feature(id)).map(|f| f.component).unwrap_or(s.active_component);
+    match selection::items(inputs, 0).first() {
+        Some(Sel::Plane { name, feature }) => Some(shown_origin_plane_for(app, name, target).unwrap_or_else(|| json!(Sel::pick_key(name, *feature)))),
+        sel => plane_value(s, sel),
+    }
+}
+
+/// Whether Parting Draft's plane only touches its body (a flat-back pattern): then there is one
+/// side, and Split body has nothing to split. The plane and the body as the command takes them:
+/// `saved`, an explicit plane kept from the feature, until another is picked; a picked one built
+/// as the command builds it, then mapped into the body's frame as the command maps it; and,
+/// `editing` the feature, the body as it was before it.
+pub(crate) fn parting_draft_flat_back(app: &SolveApp, inputs: &[SelInput], saved: Option<&Value>, editing: Option<u64>) -> bool {
+    let s = &app.session;
     let body = inputs.get(1).and_then(|i| i.items.first()).and_then(|x| match x {
         Sel::Body { name } => Some(name.as_str()),
         _ => None,
     });
-    // a saved explicit plane, until another is picked, as the command takes it; a picked plane is
-    // where the view shows it, so it goes into the body's frame first, as the command maps it
     if let Some(plane) = saved {
-        return s.parting_draft_flat_back(plane, body);
+        return s.parting_draft_flat_back(plane, body, editing);
     }
-    plane_value(s, inputs.first().and_then(|i| i.items.first())).is_some_and(|plane| s.parting_draft_flat_back_shown(&plane, body))
+    parting_draft_picked_plane(app, inputs, editing).is_some_and(|plane| s.parting_draft_flat_back_shown(&plane, body, editing))
 }
 
 pub(crate) fn plane_sel(s: &Session, pl: &PlaneRef) -> Option<Sel> {

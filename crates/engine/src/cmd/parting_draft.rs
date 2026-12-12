@@ -88,7 +88,7 @@ fn parting_draft(s: &mut Session, p: &Value) -> Result<Value> {
         },
     };
     // Split on a plane that only touches the body has nothing on the other side: say so.
-    let one_side = split && p.get("plane").is_some_and(|pl| s.parting_draft_flat_back(pl, str_(p, "body")));
+    let one_side = split && p.get("plane").is_some_and(|pl| s.parting_draft_flat_back(pl, str_(p, "body"), None));
     let mut out = super::features::add_feature(s, p, FeatureKind::PartingDraft { plane, angle, method, split, normal: Dir(normal), body, exclude })?;
     let mut notes: Vec<String> = Vec::new();
     if one_side {
@@ -134,11 +134,15 @@ fn parting_draft(s: &mut Session, p: &Value) -> Result<Value> {
 impl Session {
     /// Whether `plane` (as `solid.parting_draft` takes it) only touches `body` (or the only body):
     /// a flat-back pattern, drafted whole, with nothing to split. False when either can't be
-    /// read, or the plane crosses the body or misses it.
-    pub fn parting_draft_flat_back(&self, plane: &Value, body: Option<&str>) -> bool {
+    /// read, or the plane crosses the body or misses it. `editing`, the Parting Draft being
+    /// edited: its body is read as it was before it (a split renamed it).
+    pub fn parting_draft_flat_back(&self, plane: &Value, body: Option<&str>, editing: Option<u64>) -> bool {
         let Ok(plane) = super::features::plane_param_named(self, Some(plane), "solid.parting_draft", "plane") else { return false };
         let (vals, _) = self.doc.param_values();
-        let st = self.model.state();
+        let st = match editing {
+            Some(id) => self.model.state_before(id),
+            None => self.model.state(),
+        };
         let Ok(plane) = self.doc.resolve_plane_in(&vals, &plane, 0, self.active_component, Some(&st)) else { return false };
         let b = match body {
             Some(name) => st.body(name),
@@ -154,17 +158,23 @@ impl Session {
     /// picked in the dialog): first mapped into the body's frame, as the command maps it, so a
     /// body in a moved component is judged where it is built. False when the plane can't be
     /// mapped.
-    pub fn parting_draft_flat_back_shown(&self, plane: &Value, body: Option<&str>) -> bool {
+    pub fn parting_draft_flat_back_shown(&self, plane: &Value, body: Option<&str>, editing: Option<u64>) -> bool {
         let mut params = serde_json::json!({ "plane": plane });
         if let Some(name) = body {
             params["body"] = Value::from(name);
         }
-        let local = match crate::frames::to_local(self, "solid.parting_draft", &params) {
+        // editing the feature, mapped as its redefine is: through the state before it
+        let (id, params) = match editing {
+            Some(feature) => ("timeline.redefine", serde_json::json!({ "feature": feature, "command": "solid.parting_draft", "params": params })),
+            None => ("solid.parting_draft", params),
+        };
+        let local = match crate::frames::to_local(self, id, &params) {
             Ok(Some(local)) => local,
             Ok(None) => params,
             Err(_) => return false,
         };
-        local.get("plane").is_some_and(|plane| self.parting_draft_flat_back(plane, body))
+        let local = if editing.is_some() { local.get("params").cloned().unwrap_or(Value::Null) } else { local };
+        local.get("plane").is_some_and(|plane| self.parting_draft_flat_back(plane, body, editing))
     }
 }
 

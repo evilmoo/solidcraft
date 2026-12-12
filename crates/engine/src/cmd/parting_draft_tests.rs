@@ -975,9 +975,14 @@ fn a_shown_plane_through_a_moved_component_s_block_has_two_sides() {
     run(&mut s, "occurrence.move", json!({"occurrence": part["occurrence"], "translate": [0, 0, -10]}));
     run(&mut s, "component.activate", json!({"component": "root"}));
     let xy = json!({"origin": [0, 0, 0], "normal": [0, 0, 1]});
-    assert!(!s.parting_draft_flat_back_shown(&xy, Some("Block")));
+    assert!(!s.parting_draft_flat_back_shown(&xy, Some("Block"), None));
     let bottom = json!({"origin": [0, 0, -10], "normal": [0, 0, 1]});
-    assert!(s.parting_draft_flat_back_shown(&bottom, Some("Block")));
+    assert!(s.parting_draft_flat_back_shown(&bottom, Some("Block"), None));
+    // editing a split of it, after which only its sides are in the model: read as it was before
+    run(&mut s, "solid.parting_draft", json!({"body": "Block", "plane": xy, "angle": 3, "split": true}));
+    let id = last_feature(&s);
+    assert!(!s.parting_draft_flat_back_shown(&xy, Some("Block"), Some(id)));
+    assert!(s.parting_draft_flat_back_shown(&bottom, Some("Block"), Some(id)));
 }
 
 /// The same with the body named: after the split only its sides are in the model, so the named

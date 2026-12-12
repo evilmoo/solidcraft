@@ -67,10 +67,6 @@ pub trait Runtime: Backend {
     fn failure_code_for(&self, _error: &crate::KernelError) -> Option<crate::ErrorCode> {
         None
     }
-    /// Keeps `code` with `error` on this thread, so [`Runtime::failure_code_for`] gives it here:
-    /// for an error made on another thread (a helper's), whose code was read there. A kernel that
-    /// keeps no failure codes keeps nothing.
-    fn remember_failure(&self, _error: &crate::KernelError, _code: Option<crate::ErrorCode>) {}
     /// Whether `code` is a fillet's or chamfer's corner whose edges the kernel could not compute.
     fn corner_edges_not_computed(&self, _code: &crate::ErrorCode) -> bool {
         false

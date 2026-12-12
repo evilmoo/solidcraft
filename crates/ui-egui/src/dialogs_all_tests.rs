@@ -2850,7 +2850,7 @@ fn parting_draft_dialog_planes_and_kept_faces() {
     assert!(d.extra.contains_key("plane") && d.inputs[0].items.is_empty());
     let text = pick_text(&d, &h.app.session, h.app.preferences.origin_plane_names, 0, &d.inputs[0], None, false);
     assert!(!text.prompt.to_lowercase().contains("axis"), "{}", text.prompt);
-    assert!(crate::dialogs::parting_draft_flat_back(&h.app.session, &d.inputs, d.extra.get("plane")));
+    assert!(crate::dialogs::parting_draft_flat_back(&h.app, &d.inputs, d.extra.get("plane"), d.editing.map(|(id, _)| id)));
 
     // the design's XY picked in a component moved 10 up parts at world z = 0 (local z = -10)
     let mut h = Harness::new();
@@ -2868,6 +2868,17 @@ fn parting_draft_dialog_planes_and_kept_faces() {
     let state = h.app.session.model.state();
     let low = state.body("Box (pos)").unwrap().body.exact_bounds().unwrap().min.z;
     assert!((low + 10.0).abs() < 1e-6, "the pos side starts at {low}, want local -10");
+
+    // Split is offered where the command would split: the design's XY picked with the moved
+    // component active crosses its block (0 to 30 locally, moved 10 down) at local z = 10,
+    // though the component's own XY lies on the block's bottom
+    let mut h = Harness::new();
+    let part = h.app.run("component.create", json!({"name": "Part", "grounded": false})).unwrap();
+    h.app.run("solid.box", json!({"length": 20, "width": 20, "height": 30, "corner": [0, 0, 0], "body_name": "Block"})).unwrap();
+    h.app.run("occurrence.move", json!({"occurrence": part["occurrence"], "translate": [0, 0, -10]})).unwrap();
+    let mut d = Dialog::for_command(&h.app, "solid.parting_draft").unwrap();
+    d.inputs[0].items = vec![Sel::Plane { name: "XY".into(), feature: None }];
+    assert!(!crate::dialogs::parting_draft_flat_back(&h.app, &d.inputs, d.extra.get("plane"), d.editing.map(|(id, _)| id)));
 }
 
 /// The Offset Face dialog sends the body clicked where two bodies touch flush, so that body moves.

@@ -461,10 +461,18 @@ struct Carried<T> {
 /// `work` run where it is called, with what it used and its error's code ([`Carried`]). The
 /// families this thread had marked before are left marked, as they were.
 fn carried<T>(work: impl FnOnce() -> Result<T>) -> Carried<T> {
-    let before = kernel::result_versions::take_used();
+    /// Marks the families taken before the work again when dropped: after it, or as a panic in
+    /// it unwinds (the work runs under a guard that catches it, on this thread too).
+    struct Restore(kernel::result_versions::Used);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            kernel::result_versions::mark_used(self.0);
+        }
+    }
+    let before = Restore(kernel::result_versions::take_used());
     let result = work();
     let used = kernel::result_versions::take_used();
-    kernel::result_versions::mark_used(before);
+    drop(before);
     let code = match &result {
         Err(DocError::Kernel(e)) => kernel::failure::code_for(e),
         _ => None,
@@ -476,10 +484,10 @@ fn carried<T>(work: impl FnOnce() -> Result<T>) -> Carried<T> {
 /// kept on this one ([`carried`]).
 fn landed<T>(c: Carried<T>) -> Result<T> {
     kernel::result_versions::mark_used(c.used);
-    if let (Err(DocError::Kernel(e)), Some(code)) = (&c.result, &c.code) {
-        kernel::failure::remember(e, Some(code.clone()));
+    match (c.result, c.code) {
+        (Err(DocError::Kernel(e)), Some(code)) => Err(DocError::Kernel(kernel::failure::with_code(e, Some(code)))),
+        (result, _) => result,
     }
-    c.result
 }
 
 /// A free body name: `want`, or with `'` added until no body has it and none is reserved (a
@@ -937,5 +945,27 @@ mod tests {
         let c = carried(|| Ok(()));
         assert!(c.used.is_empty());
         assert!(take_used().has(Family::Make));
+    }
+
+    /// A helper's kernel error keeps its failure code on the evaluation thread once it lands,
+    /// as the feature's failure reads it there.
+    #[test]
+    fn a_helper_s_failure_code_lands_with_its_error() {
+        let code = kernel::ErrorCode { call: "draft".into(), kind: 3, operation: "offset::draft".into(), class: "refusal".into() };
+        let c = std::thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    carried::<()>(|| {
+                        Err(DocError::Kernel(kernel::failure::with_code(kernel::KernelError::Invalid("a wall closes".into()), Some(code.clone()))))
+                    })
+                })
+                .join()
+                .unwrap()
+        });
+        assert_eq!(c.code, Some(code.clone()));
+        match landed(c) {
+            Err(DocError::Kernel(e)) => assert_eq!(kernel::failure::code_for(&e), Some(code)),
+            other => panic!("{other:?}"),
+        }
     }
 }
