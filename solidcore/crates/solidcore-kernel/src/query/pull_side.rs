@@ -569,9 +569,10 @@ fn overhangs(k: &mut Kernel, b: &mut Brep, f: FaceId, point: Point3, pull: &Pull
     }
     // The ray starts on the face itself, so a floor however close under it is ahead of it. The
     // face's own surface faces back at the plane, so the floor test below (a normal facing up)
-    // never takes it; and where the start lies on the face's edge, the faces meeting there are
-    // hit where the ray starts, so a hit counts only past `touch` under the face (the body's
-    // scale for a point on two faces at once).
+    // never takes it. Where the start lies on the face's edge, the faces meeting there are hits
+    // at the same point and distance as the face's own ([`face_hits`]), however exactly it was
+    // solved: a hit counts only past the face's own, by `touch` (the body's scale for a point on
+    // two faces at once), so they never read as a floor under it.
     let touch = (pull.size * 1e-9).max(1e-9);
     let Ok(ray) = Ray::new(at, -p) else {
         return Ok(false);
@@ -579,10 +580,16 @@ fn overhangs(k: &mut Kernel, b: &mut Brep, f: FaceId, point: Point3, pull: &Pull
     let Some(hits) = answer(face_hits(k, b, ray))? else {
         return Ok(false);
     };
+    // the face's own hit, where the ray starts (a plane is met once)
+    let own = hits
+        .iter()
+        .filter(|h| h.face == f)
+        .map(|h| h.distance)
+        .fold(0.0_f64, f64::max);
     // A floor counts wherever the ray meets it between the face and the plane: judged by its
     // height above the plane, so one just behind the plane is not a floor.
     for h in hits {
-        if h.distance > touch
+        if h.distance > own + touch
             && h.face != f
             && pull.height(h.point) > pull.on_plane
             && normal_at(k, b, h.face, h.point)?.is_some_and(|n| n.dot(p) > 1e-6)
