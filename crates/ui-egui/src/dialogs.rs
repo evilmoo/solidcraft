@@ -13082,13 +13082,16 @@ fn geo_sel(s: &Session, g: &solidcraft_engine::doc::construct::GeoRef) -> Option
 /// Whether Parting Draft's picked plane only touches its body (a flat-back pattern): then there
 /// is one side, and Split body has nothing to split.
 pub(crate) fn parting_draft_flat_back(s: &Session, inputs: &[SelInput], saved: Option<&Value>) -> bool {
-    // a saved explicit plane, until another is picked, as the command takes it
-    let Some(plane) = saved.cloned().or_else(|| plane_value(s, inputs.first().and_then(|i| i.items.first()))) else { return false };
     let body = inputs.get(1).and_then(|i| i.items.first()).and_then(|x| match x {
         Sel::Body { name } => Some(name.as_str()),
         _ => None,
     });
-    s.parting_draft_flat_back(&plane, body)
+    // a saved explicit plane, until another is picked, as the command takes it; a picked plane is
+    // where the view shows it, so it goes into the body's frame first, as the command maps it
+    if let Some(plane) = saved {
+        return s.parting_draft_flat_back(plane, body);
+    }
+    plane_value(s, inputs.first().and_then(|i| i.items.first())).is_some_and(|plane| s.parting_draft_flat_back_shown(&plane, body))
 }
 
 pub(crate) fn plane_sel(s: &Session, pl: &PlaneRef) -> Option<Sel> {

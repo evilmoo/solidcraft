@@ -195,8 +195,10 @@ fn sort_side(facts: &[FaceFacts], angle: f64, kept: &BTreeSet<usize>) -> Sorted 
             // while that plane tilts, and can't follow it: a boss's top round parted through its
             // axis.
             Lie::CutThroughAxis => {
-                let beside_a_wall =
-                    f.shape == Shape::Torus && f.tangent.iter().any(|t| wall(t.face) && facts.get(t.face).is_some_and(|g| g.shape == Shape::Plane));
+                // only a wall it meets along an edge: one tangent to its surface elsewhere on the
+                // body tilts without breaking anything of it
+                let beside_a_wall = f.shape == Shape::Torus
+                    && f.tangent.iter().any(|t| t.shares_edge && wall(t.face) && facts.get(t.face).is_some_and(|g| g.shape == Shape::Plane));
                 if beside_a_wall {
                     refused.push((i, Why::TooLittle));
                 }
@@ -446,10 +448,45 @@ fn facing(plane: &Plane, side: f64) -> Plane {
     if side > 0.0 { *plane } else { Plane { y: plane.y * -1.0, ..*plane } }
 }
 
-/// A free body name: `want`, or with `'` added until no body has it.
+/// What work handed to [`kernel::map_on_threads`] gives back: its result, with what the
+/// evaluation keeps per thread read where the work ran, so the evaluation thread can keep it too
+/// ([`landed`]): the result-version families it used (a saved result names them, so a build
+/// that changes one makes it again) and its kernel error's failure code.
+struct Carried<T> {
+    result: Result<T>,
+    used: kernel::result_versions::Used,
+    code: Option<kernel::failure::ErrorCode>,
+}
+
+/// `work` run where it is called, with what it used and its error's code ([`Carried`]). The
+/// families this thread had marked before are left marked, as they were.
+fn carried<T>(work: impl FnOnce() -> Result<T>) -> Carried<T> {
+    let before = kernel::result_versions::take_used();
+    let result = work();
+    let used = kernel::result_versions::take_used();
+    kernel::result_versions::mark_used(before);
+    let code = match &result {
+        Err(DocError::Kernel(e)) => kernel::failure::code_for(e),
+        _ => None,
+    };
+    Carried { result, used, code }
+}
+
+/// The result of work that ran on some thread, with its families marked and its error's code
+/// kept on this one ([`carried`]).
+fn landed<T>(c: Carried<T>) -> Result<T> {
+    kernel::result_versions::mark_used(c.used);
+    if let (Err(DocError::Kernel(e)), Some(code)) = (&c.result, &c.code) {
+        kernel::failure::remember(e, Some(code.clone()));
+    }
+    c.result
+}
+
+/// A free body name: `want`, or with `'` added until no body has it and none is reserved (a
+/// suppressed feature's body keeps its name).
 fn free_name(st: &ModelState, want: String) -> String {
     let mut name = want;
-    while st.body(&name).is_some() {
+    while st.body(&name).is_some() || st.reserved_body_names.contains(&name) {
         name.push('\'');
     }
     name
@@ -690,8 +727,13 @@ pub(crate) fn evaluate(
         half(&input, &pl, positive)?.ok_or_else(|| DocError::Invalid("the parting plane left nothing on one side".into()))
     };
     // The two cuts are independent too: made at the same time.
-    let mut cuts = kernel::map_on_threads(&[true, false], 2, |positive| cut(*positive)).into_iter();
-    let mut next_cut = || cuts.next().flatten().unwrap_or_else(|| Err(DocError::Invalid("cutting the body at the parting plane failed".into())));
+    let mut cuts = kernel::map_on_threads(&[true, false], 2, |positive| carried(|| cut(*positive))).into_iter();
+    // a cut that panicked is the kernel's fault, not a refusal of the design
+    let mut next_cut = || {
+        cuts.next()
+            .flatten()
+            .map_or_else(|| Err(DocError::Kernel(kernel::KernelError::Internal("cutting the body at the parting plane panicked".into()))), landed)
+    };
     let (pos_cut, neg_cut) = (next_cut()?, next_cut()?);
     // Each side's refusals, as faces of the body before the feature (a face the plane cuts is
     // named once, the worse of its two sides).
@@ -724,8 +766,14 @@ pub(crate) fn evaluate(
     // The two sides are independent: drafted at the same time (one after the other in the
     // browser build), as the kernel's draft is most of the feature's time.
     let jobs = [(pos_cut, 1.0, "the walls on the pos side", pos_sorted.done), (neg_cut, -1.0, "the walls on the neg side", neg_sorted.done)];
-    let mut sides = kernel::map_on_threads(&jobs, 2, |(cut, side, which, done)| draft_side(cut.clone(), *side, which, &kept, done)).into_iter();
-    let mut next_side = || sides.next().flatten().unwrap_or_else(|| Err(DocError::Invalid("drafting one side of the parting plane failed".into())));
+    let mut sides =
+        kernel::map_on_threads(&jobs, 2, |(cut, side, which, done)| carried(|| draft_side(cut.clone(), *side, which, &kept, done))).into_iter();
+    let mut next_side = || {
+        sides
+            .next()
+            .flatten()
+            .map_or_else(|| Err(DocError::Kernel(kernel::KernelError::Internal("drafting one side of the parting plane panicked".into()))), landed)
+    };
     let pos = next_side()?;
     let neg = next_side()?;
     // The faces the plane cuts: those with a piece on each side. Only their pieces get side tags
@@ -842,5 +890,52 @@ mod tests {
         };
         assert!(rides_drafted_planes(&with(true), 0, angle, Some(FRAC_PI_2)));
         assert!(!rides_drafted_planes(&with(false), 0, angle, Some(FRAC_PI_2)));
+    }
+
+    /// A boss's top round cut through its axis is refused beside a wall it meets along an edge,
+    /// not beside one tangent to its surface elsewhere on the body.
+    #[test]
+    fn a_ring_cut_through_its_axis_is_refused_only_beside_a_wall_it_meets() {
+        use std::f64::consts::FRAC_PI_2;
+        let angle = 3f64.to_radians();
+        let with = |shares_edge| {
+            vec![
+                facts(Lie::CutThroughAxis, Shape::Torus, [0.0, FRAC_PI_2], vec![Tangent { face: 1, shares_edge }], None),
+                facts(Lie::Along, Shape::Plane, [FRAC_PI_2, FRAC_PI_2], Vec::new(), Some(1)),
+            ]
+        };
+        let refused = |facts: &[FaceFacts]| sort_side(facts, angle, &BTreeSet::new()).refused;
+        assert_eq!(refused(&with(true)), vec![(0, Why::TooLittle)]);
+        assert!(refused(&with(false)).is_empty());
+    }
+
+    /// A split side's name passes over a name a suppressed feature's body keeps.
+    #[test]
+    fn a_side_s_name_passes_over_a_reserved_name() {
+        let mut st = ModelState::default();
+        assert_eq!(free_name(&st, "Block (pos)".into()), "Block (pos)");
+        st.reserved_body_names.insert("Block (pos)".into());
+        assert_eq!(free_name(&st, "Block (pos)".into()), "Block (pos)'");
+    }
+
+    /// Work on a helper thread hands back the result-version families it used, which the
+    /// evaluation thread then names as if it had done the work itself; the helper thread's own
+    /// marks don't leak, and the families marked before are kept.
+    #[test]
+    fn a_helper_s_families_land_on_the_evaluation_thread() {
+        use kernel::result_versions::{Family, take_used};
+        let _ = take_used();
+        let c = std::thread::scope(|scope| {
+            scope.spawn(|| carried(|| Ok(kernel::box_solid(Vec3::new(0.0, 0.0, 0.0), Vec3::new(1.0, 1.0, 1.0))?))).join().unwrap()
+        });
+        assert!(c.used.has(Family::Make), "{:?}", c.used);
+        assert!(take_used().is_empty(), "nothing marked here until it lands");
+        assert!(landed(c).is_ok());
+        assert!(take_used().has(Family::Make));
+        // on this thread: what was marked before stays marked
+        let _ = kernel::box_solid(Vec3::new(0.0, 0.0, 0.0), Vec3::new(1.0, 1.0, 1.0));
+        let c = carried(|| Ok(()));
+        assert!(c.used.is_empty());
+        assert!(take_used().has(Family::Make));
     }
 }

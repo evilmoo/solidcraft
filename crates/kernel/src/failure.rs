@@ -64,6 +64,18 @@ pub fn code_for(error: &KernelError) -> Option<ErrorCode> {
     }
 }
 
+/// Keeps `code` with `error` on this thread, so [`code_for`] gives it here: for an error made on a
+/// helper thread, whose code was read there with [`code_for`] (the work an evaluation hands to
+/// [`crate::map_on_threads`]).
+pub fn remember(error: &KernelError, code: Option<ErrorCode>) {
+    match which(OpKind::Runtime) {
+        #[cfg(feature = "solidcore")]
+        Which::Solidcore => Solidcore.remember_failure(error, code),
+        #[cfg(not(feature = "solidcore"))]
+        Which::Stub => {}
+    }
+}
+
 /// A fillet or chamfer whose corner's edges the kernel could not compute, told by its code's kind.
 #[must_use]
 pub fn corner_edges_not_computed(code: &ErrorCode) -> bool {

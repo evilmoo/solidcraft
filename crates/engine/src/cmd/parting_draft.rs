@@ -149,6 +149,23 @@ impl Session {
         };
         b.is_some_and(|b| solidcraft_doc::parting_draft::lies_on_a_face(&b.body, &plane))
     }
+
+    /// [`Session::parting_draft_flat_back`] for a plane given where the view shows it (a plane
+    /// picked in the dialog): first mapped into the body's frame, as the command maps it, so a
+    /// body in a moved component is judged where it is built. False when the plane can't be
+    /// mapped.
+    pub fn parting_draft_flat_back_shown(&self, plane: &Value, body: Option<&str>) -> bool {
+        let mut params = serde_json::json!({ "plane": plane });
+        if let Some(name) = body {
+            params["body"] = Value::from(name);
+        }
+        let local = match crate::frames::to_local(self, "solid.parting_draft", &params) {
+            Ok(Some(local)) => local,
+            Ok(None) => params,
+            Err(_) => return false,
+        };
+        local.get("plane").is_some_and(|plane| self.parting_draft_flat_back(plane, body))
+    }
 }
 
 #[cfg(test)]

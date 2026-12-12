@@ -963,3 +963,45 @@ fn redefining_a_placed_split_without_a_body_finds_the_body_before_it() {
         state.bodies.iter().map(|b| &b.name).collect::<Vec<_>>()
     );
 }
+
+/// Split's availability for a plane picked where the view shows it: a block 30 high in a
+/// component moved 10 down crosses the design's XY plane (at its own z = 10), so there is
+/// something to split; a plane at its bottom, 10 below XY, only touches it.
+#[test]
+fn a_shown_plane_through_a_moved_component_s_block_has_two_sides() {
+    let mut s = Session::default();
+    let part = run(&mut s, "component.create", json!({"name": "Part", "grounded": false}));
+    run(&mut s, "solid.box", json!({"length": 20, "width": 20, "height": 30, "corner": [0, 0, 0], "body_name": "Block"}));
+    run(&mut s, "occurrence.move", json!({"occurrence": part["occurrence"], "translate": [0, 0, -10]}));
+    run(&mut s, "component.activate", json!({"component": "root"}));
+    let xy = json!({"origin": [0, 0, 0], "normal": [0, 0, 1]});
+    assert!(!s.parting_draft_flat_back_shown(&xy, Some("Block")));
+    let bottom = json!({"origin": [0, 0, -10], "normal": [0, 0, 1]});
+    assert!(s.parting_draft_flat_back_shown(&bottom, Some("Block")));
+}
+
+/// The same with the body named: after the split only its sides are in the model, so the named
+/// body and its frame come from the state before the feature too, and a plane whose origin lies
+/// off the block (in the air beside it) still parts it at its middle.
+#[test]
+fn redefining_a_placed_split_of_a_named_body_finds_the_body_before_it() {
+    let mut s = Session::default();
+    let part = run(&mut s, "component.create", json!({"name": "Part", "grounded": false}));
+    run(&mut s, "solid.box", json!({"length": 20, "width": 20, "height": 10, "corner": [0, 0, 0], "body_name": "Block"}));
+    run(&mut s, "occurrence.move", json!({"occurrence": part["occurrence"], "translate": [0, 0, 100]}));
+    run(&mut s, "component.activate", json!({"component": "root"}));
+    let plane = json!({"origin": [1000, 1000, 105], "normal": [0, 0, 1]});
+    run(&mut s, "solid.parting_draft", json!({"body": "Block", "plane": plane, "angle": 3, "split": true}));
+    let id = last_feature(&s);
+    run(
+        &mut s,
+        "timeline.redefine",
+        json!({"feature": id, "command": "solid.parting_draft", "params": {"body": "Block", "plane": plane, "angle": 5, "split": true}}),
+    );
+    let state = s.model.state();
+    let names: Vec<&String> = state.bodies.iter().map(|b| &b.name).collect();
+    assert!(state.body("Block (pos)").is_some() && state.body("Block (neg)").is_some(), "{names:?}");
+    // the two sides are the whole block, drafted at 5 degrees
+    let (volume, _, _, count) = measure(&mut s);
+    assert!(count == 2 && (volume - 4000.0).abs() < 400.0, "{count} bodies, {volume} mm³");
+}

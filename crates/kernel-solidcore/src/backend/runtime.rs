@@ -75,6 +75,10 @@ impl Runtime for Solidcore {
         crate::failure::code_for(error)
     }
 
+    fn remember_failure(&self, error: &crate::KernelError, code: Option<ErrorCode>) {
+        let _ = crate::failure::remember(error.clone(), code);
+    }
+
     fn corner_edges_not_computed(&self, code: &ErrorCode) -> bool {
         crate::failure::corner_edges_not_computed(code)
     }
