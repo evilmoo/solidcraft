@@ -52,13 +52,6 @@ pub fn lie(surface: Option<Analytic>, pull: &Pull) -> Lie {
     ps::lie(surface.map(Analytic::kernel).as_ref(), &pull.kernel())
 }
 
-/// How many of `surfaces` are planes lying in the plane `pull` starts from (the kernel's
-/// [`ps::faces_on_plane`]); `None` for a pull with no direction.
-#[must_use]
-pub fn faces_on_plane(surfaces: &[Option<Analytic>], pull: &Pull) -> Option<usize> {
-    ps::faces_on_plane(&kernel_surfaces(surfaces), &pull.kernel())
-}
-
 /// Whether `surfaces[k]` is a full-round end (the kernel's [`ps::full_round`]).
 #[must_use]
 pub fn full_round(surfaces: &[Option<Analytic>], k: usize) -> bool {
@@ -74,13 +67,22 @@ pub struct PullSide {
 
 impl Answer for PullSide {}
 
+/// How many faces of a body lie in the plane a pull starts from ([`Body::faces_on_plane`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct OnPlane {
+    /// The count; `None` for a pull with no direction or a number that is not finite.
+    pub count: Option<usize>,
+}
+
+impl Answer for OnPlane {}
+
 impl Body {
     /// The facts about each face of this body against `pull` (the kernel's
     /// [`faces_on_side`](solidcore::query::pull_side::faces_on_side)). `surfaces` gives each
     /// record face's analytic surface, in record order, `None` for any other.
     ///
     /// # Errors
-    /// [`crate::Error::Argument`] for more surfaces than the body has faces; the kernel's
+    /// [`crate::Error::Argument`] for a count of surfaces that is not the body's face count; the kernel's
     /// refusal of a pull with no direction or a number that is not finite; those of the
     /// kernel's proved normal-angle interval and the session.
     pub fn pull_side(
@@ -89,6 +91,9 @@ impl Body {
         surfaces: &[Option<Analytic>],
         pull: &Pull,
     ) -> Result<PullSide> {
+        if surfaces.len() != order.faces.len() {
+            return Err(crate::Error::Argument);
+        }
         let faces = surfaces
             .iter()
             .enumerate()
@@ -103,6 +108,32 @@ impl Body {
         with_body("pull_side", self, |k, b| {
             Ok(PullSide {
                 faces: ps::faces_on_side(k, b, &faces, &pull)?,
+            })
+        })
+    }
+
+    /// How many of this body's faces are planes lying in the plane `pull` starts from, over
+    /// the body's box (the kernel's [`ps::faces_on_plane`]). `surfaces` as for
+    /// [`Body::pull_side`].
+    ///
+    /// # Errors
+    /// [`crate::Error::Argument`] for a count of surfaces that is not the body's face count;
+    /// those of the kernel's box of the body and the session.
+    pub fn faces_on_plane(
+        &self,
+        order: &Order,
+        surfaces: &[Option<Analytic>],
+        pull: &Pull,
+    ) -> Result<OnPlane> {
+        if surfaces.len() != order.faces.len() {
+            return Err(crate::Error::Argument);
+        }
+        let surfaces = kernel_surfaces(surfaces);
+        let pull = pull.kernel();
+        with_body("faces_on_plane", self, |k, b| {
+            let region = solidcore::query::api_queries::brep_bounding_box(k, b, false)?;
+            Ok(OnPlane {
+                count: ps::faces_on_plane(&surfaces, &pull, &region),
             })
         })
     }

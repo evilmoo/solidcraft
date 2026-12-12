@@ -8,8 +8,8 @@
 //! queries (closest points, normals, ray hits and proved normal-angle intervals), never a mesh.
 //!
 //! The caller gives each face's analytic surface ([`Analytic`], `None` for any other) with
-//! the plane and the pull ([`Pull`]). [`faces_on_side`] reads the body too; [`lie`],
-//! [`faces_on_plane`] and [`full_round`] read the surfaces alone.
+//! the plane and the pull ([`Pull`]). [`faces_on_side`] reads the body too, [`faces_on_plane`]
+//! its box; [`lie`] and [`full_round`] read the surfaces alone.
 //!
 //! Upstream: none (not in SMLib).
 //!
@@ -170,8 +170,8 @@ pub struct FaceFacts {
     /// before it), so faces on one plane, such as the pieces of a plane a cut split, share it;
     /// `None` for any other surface, and when the kernel gives no box for the body.
     pub plane: Option<usize>,
-    /// A cylinder tangent to two parallel planes on opposite sides of it: a full-round end,
-    /// not a corner round between two faces at an angle.
+    /// A cylinder tangent to two parallel planes on opposite sides of it that it meets along
+    /// edges: a full-round end, not a corner round between two faces at an angle.
     pub full_round: bool,
 }
 
@@ -186,10 +186,11 @@ pub struct Face {
     pub surface: Option<Analytic>,
 }
 
-/// `v` scaled to length 1, `None` with no length.
+/// `v` scaled to length 1, `None` with no length or a number not finite: scaled by its largest
+/// coordinate first ([`Vec3::length_and_unit`]), so a direction as short as `(0, 0, 1e-200)` is
+/// still a direction.
 fn unit(v: Vec3) -> Option<Vec3> {
-    let len = v.length();
-    (len.is_finite() && len > 0.0).then(|| v / len)
+    v.length_and_unit().map(|(_, u)| u)
 }
 
 fn along(axis: Vec3, n: Vec3) -> bool {
@@ -244,16 +245,27 @@ pub fn lie(surface: Option<&Analytic>, pull: &Pull) -> Lie {
     }
 }
 
-/// How many of `surfaces` are planes lying in the plane `pull` starts from; `None` for a pull
-/// with no direction or a number that is not finite, as [`faces_on_side`] refuses it.
+/// How many of `surfaces` are planes lying in the plane `pull` starts from, within the pull's
+/// distance from the plane everywhere inside `region` (the body's box), as [`same_plane`]
+/// compares two planes: a plane at a slant to it is not in it however close one of its points
+/// is. `None` for a pull with no direction or a number that is not finite, as [`faces_on_side`]
+/// refuses it.
 #[must_use]
-pub fn faces_on_plane(surfaces: &[Option<Analytic>], pull: &Pull) -> Option<usize> {
+pub fn faces_on_plane(
+    surfaces: &[Option<Analytic>],
+    pull: &Pull,
+    region: &Extent3d,
+) -> Option<usize> {
     let pull = pull.unit()?;
+    let parting = Analytic::Plane {
+        point: pull.origin,
+        normal: pull.direction,
+    };
     let count = surfaces
         .iter()
         .filter(|s| match s {
-            Some(Analytic::Plane { normal, point }) => {
-                along(*normal, pull.direction) && pull.on(*point)
+            Some(plane @ Analytic::Plane { .. }) => {
+                same_plane(plane, &parting, pull.on_plane, region)
             }
             _ => false,
         })
@@ -366,34 +378,63 @@ fn tangent(a: &Analytic, b: &Analytic) -> bool {
 /// Whether planes `a` and `b` are one plane within `tol` (mm) everywhere inside `region` (the
 /// body's box), either normal's sense: [`same_surface`]'s plane test, which measures every corner
 /// of the box against both planes and counts its rounding, so two planes a little tilted are two
-/// over a large body however close they are at one point. Each plane's point is first moved to
-/// its point nearest the box's middle ([`at_box`]): the test's rounding grows with the distance
-/// from a plane's point to the box, and a plane may come given by a point far from the body
-/// (the foot of the world origin). A plane [`same_surface`] refuses (a zero normal, a number
-/// not finite) is one plane with no other.
+/// over a large body however close they are at one point. That rounding grows with the
+/// distance from each plane's given point to the box: a plane given by a point far from the
+/// body (the foot of the world origin) is known there only to that, so two such planes are one
+/// only when they surely are, and are otherwise two (a body some 1e7 times its size from the
+/// origin). A plane [`same_surface`] refuses (a zero normal, a number not finite) is one plane
+/// with no other.
 fn same_plane(a: &Analytic, b: &Analytic, tol: f64, region: &Extent3d) -> bool {
-    matches!(
-        same_surface(&at_box(a, region), &at_box(b, region), tol, region),
-        Ok(true)
-    )
+    matches!(same_surface(a, b, tol, region), Ok(true))
 }
 
-/// Plane `a` given by its point nearest the middle of `region`; any other surface, and a plane
-/// with no direction, as it is.
-fn at_box(a: &Analytic, region: &Extent3d) -> Analytic {
-    match *a {
-        Analytic::Plane { point, normal } => match unit(normal) {
-            Some(n) => {
-                let mid = region.mid();
-                Analytic::Plane {
-                    point: mid - n * (mid - point).dot(n),
-                    normal,
-                }
-            }
-            None => *a,
-        },
-        _ => *a,
+/// Each of `surfaces`' group of faces on one plane, by the group's first face; `None` for a
+/// surface that is not a plane. A face joins the first group whose first face's plane it lies on
+/// within `tol` over `region` ([`same_plane`]), and starts a group of its own otherwise, so every
+/// face of a group lies on its first face's plane, whatever the order of the faces: two faces
+/// of one group are at most twice `tol` apart, never a chain of near matches drifting further.
+/// A cancel stops it between faces.
+fn plane_groups(
+    k: &Kernel,
+    surfaces: &[Option<Analytic>],
+    tol: f64,
+    region: &Extent3d,
+) -> Result<Vec<Option<usize>>> {
+    let mut firsts: Vec<usize> = Vec::new();
+    let mut out = Vec::new();
+    for (i, s) in surfaces.iter().enumerate() {
+        k.check_cancelled(OP)?;
+        let Some(a @ Analytic::Plane { .. }) = s else {
+            out.push(None);
+            continue;
+        };
+        let group = firsts.iter().copied().find(
+            |&g| matches!(surfaces.get(g), Some(Some(first)) if same_plane(a, first, tol, region)),
+        );
+        out.push(Some(group.unwrap_or_else(|| {
+            firsts.push(i);
+            i
+        })));
     }
+    Ok(out)
+}
+
+/// `surfaces` with only face `i` and the faces it meets along an edge among `tangents` (the
+/// rest `None`): what [`full_round`] reads for face `i`, so a plane tangent to its surface
+/// elsewhere on the body is no end of it.
+fn met(surfaces: &[Option<Analytic>], i: usize, tangents: &[Tangent]) -> Vec<Option<Analytic>> {
+    surfaces
+        .iter()
+        .enumerate()
+        .map(|(j, s)| {
+            let meets = j == i || tangents.iter().any(|t| t.face == j && t.shares_edge);
+            if meets {
+                *s
+            } else {
+                None
+            }
+        })
+        .collect()
 }
 
 /// Whether surface `k` of `surfaces` is a full-round end: a cylinder tangent to two parallel
@@ -523,19 +564,20 @@ fn overhangs(k: &mut Kernel, b: &mut Brep, f: FaceId, point: Point3, pull: &Pull
     if pull.height(at) <= pull.on_plane {
         return Ok(false);
     }
-    let eps = (pull.size * 1e-6).max(1e-6);
-    let Ok(ray) = Ray::new(at - p * eps, -p) else {
+    // The ray starts on the face itself, so a floor however close under it is ahead of it; the
+    // face's own surface faces back at the plane, so the floor test below (a normal facing up)
+    // never takes it.
+    let Ok(ray) = Ray::new(at, -p) else {
         return Ok(false);
     };
     let Some(hits) = answer(face_hits(k, b, ray))? else {
         return Ok(false);
     };
     // A floor counts wherever the ray meets it between the face and the plane: judged by its
-    // height above the plane, not by its distance from the ray's start (which lies `eps` under
-    // the face, so a floor just under the face is close to it, and one just behind the plane
-    // is still short of the face's own height).
+    // height above the plane, so one just behind the plane is not a floor.
     for h in hits {
-        if h.distance > 0.0
+        if h.distance >= 0.0
+            && h.face != f
             && pull.height(h.point) > pull.on_plane
             && normal_at(k, b, h.face, h.point)?.is_some_and(|n| n.dot(p) > 1e-6)
         {
@@ -616,8 +658,14 @@ pub fn faces_on_side(
     // the box the faces' planes are compared over; with none, no face shares a plane id
     let region = answer(brep_bounding_box(k, b, false))?;
     let surfaces: Vec<Option<Analytic>> = faces.iter().map(|f| f.surface).collect();
+    let planes = match region.as_ref() {
+        Some(region) => plane_groups(k, &surfaces, plane_tol, region)?,
+        None => vec![None; surfaces.len()],
+    };
     let mut out = Vec::new();
     for (i, face) in faces.iter().enumerate() {
+        // the pair scans below are over every face: a cancel stops them between faces
+        k.check_cancelled(OP)?;
         let surface = face.surface.as_ref();
         let lie = lie(surface, pull);
         let normals = interval(k, b, face.face, p)?;
@@ -637,7 +685,12 @@ pub fn faces_on_side(
         let mut tangents = Vec::new();
         if let Some(a) = surface {
             for (j, other) in faces.iter().enumerate() {
-                if j == i || !other.surface.as_ref().is_some_and(|s| tangent(a, s)) {
+                // two planes are never tangent: skipped before the test
+                let both_planes = matches!(
+                    (a, &other.surface),
+                    (Analytic::Plane { .. }, Some(Analytic::Plane { .. }))
+                );
+                if j == i || both_planes || !other.surface.as_ref().is_some_and(|s| tangent(a, s)) {
                     continue;
                 }
                 tangents.push(Tangent {
@@ -646,12 +699,8 @@ pub fn faces_on_side(
                 });
             }
         }
-        let plane = match (surface, region.as_ref()) {
-            (Some(a @ Analytic::Plane { .. }), Some(region)) => faces.iter().position(|g| {
-                matches!(&g.surface, Some(other @ Analytic::Plane { .. }) if same_plane(a, other, plane_tol, region))
-            }),
-            _ => None,
-        };
+        let plane = planes.get(i).copied().flatten();
+        let full_round = full_round(&met(&surfaces, i, &tangents), i);
         out.push(FaceFacts {
             lie,
             shape: shape(surface),
@@ -659,7 +708,7 @@ pub fn faces_on_side(
             catch,
             tangent: tangents,
             plane,
-            full_round: full_round(&surfaces, i),
+            full_round,
         });
     }
     Ok(out)
@@ -761,23 +810,49 @@ mod tests {
     /// Planes in the plane the pull starts from are counted, either normal's sense.
     #[test]
     fn faces_on_plane_counts_planes_lying_in_it() {
-        let on = Some(plane([0.0, 0.0, -1.0], [3.0, 1.0, 0.0]));
-        let off = Some(plane([0.0, 0.0, 1.0], [0.0, 0.0, 4.0]));
-        assert_eq!(faces_on_plane(&[on, off], &xy()), Some(1));
-        let none = Pull {
-            direction: Vec3::new(0.0, 0.0, 0.0),
+        let region = Extent3d::from_points(Vec3::new(-5.0, -5.0, -5.0), Vec3::new(5.0, 5.0, 5.0));
+        let close = Pull {
+            on_plane: 1e-6,
             ..xy()
         };
-        assert_eq!(faces_on_plane(&[on, off], &none), None, "no direction");
-        // with no tolerance, a face exactly on the plane still lies in it, and an axis exactly
-        // in it still has the plane cut through it
+        let on = Some(plane([0.0, 0.0, -1.0], [3.0, 1.0, 0.0]));
+        let off = Some(plane([0.0, 0.0, 1.0], [0.0, 0.0, 4.0]));
+        assert_eq!(faces_on_plane(&[on, off], &close, &region), Some(1));
+        let none = Pull {
+            direction: Vec3::new(0.0, 0.0, 0.0),
+            ..close
+        };
+        assert_eq!(
+            faces_on_plane(&[on, off], &none, &region),
+            None,
+            "no direction"
+        );
+        // A plane at 5e-8 rad to XY through the origin: within 2.5e-7 mm of it over a box 10 mm
+        // across about the origin, but 5e-4 mm above it at x = 10,000 mm; in the plane only over
+        // a body near the origin, however close its given point is.
+        let slant = Some(plane([-5e-8, 0.0, 1.0], [0.0, 0.0, 0.0]));
+        assert_eq!(faces_on_plane(&[slant], &close, &region), Some(1));
+        let far =
+            Extent3d::from_points(Vec3::new(9995.0, -5.0, -5.0), Vec3::new(10005.0, 5.0, 5.0));
+        assert_eq!(faces_on_plane(&[slant], &close, &far), Some(0));
+        assert_eq!(faces_on_plane(&[on], &close, &far), Some(1));
+        // with no tolerance, only the plane given by the pull's own numbers is surely in it (any
+        // other is known only to its rounding), and an axis exactly in it still has the plane cut
+        // through it
         let exact = Pull {
             on_plane: 0.0,
             ..xy()
         };
-        assert_eq!(faces_on_plane(&[on, off], &exact), Some(1));
+        let itself = Some(plane([0.0, 0.0, 1.0], [0.0, 0.0, 0.0]));
+        assert_eq!(faces_on_plane(&[itself, off], &exact, &region), Some(1));
         let lying = Some(cylinder([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], 3.0));
         assert_eq!(lie(lying.as_ref(), &exact), Lie::CutThroughAxis);
+        // a direction so short its square underflows is still a direction
+        let tiny = Pull {
+            direction: Vec3::new(0.0, 0.0, 1e-200),
+            ..close
+        };
+        assert_eq!(faces_on_plane(&[on, off], &tiny, &region), Some(1));
     }
 
     /// Tangency: a cylinder and a plane along its side, a torus and the coaxial cylinder its
@@ -849,18 +924,93 @@ mod tests {
         assert!(!same_plane(&level, &tilted, 4.9e-4, &wide));
         assert!(same_plane(&level, &tilted, 5.1e-6, &small));
         assert!(!same_plane(&level, &tilted, 4.9e-6, &small));
-        // one plane given by two points a billion millimetres from a box 20 mm across, as the
-        // foot of the world origin can be: still one plane at a tolerance of 1e-6 mm, which the
-        // rounding of those far points alone (about 6e-6 mm) would spend; 2e-6 mm apart is two
+        // One plane given by two points a billion millimetres from a box 20 mm across, as the
+        // foot of the world origin can be: their rounding alone is some 6e-6 mm there, so they
+        // are surely one plane at 1e-4 mm, but not at 1e-6 mm, finer than they are known to.
         let foot = plane([0.0, 0.0, 1.0], [-1e9, 0.0, 6.0]);
         let other = plane([0.0, 0.0, 1.0], [0.0, 1e9, 6.0]);
-        assert!(same_plane(&foot, &other, 1e-6, &small));
+        assert!(same_plane(&foot, &other, 1e-4, &small));
+        assert!(!same_plane(&foot, &other, 1e-6, &small));
+        // Oblique planes given by points far from the box, about 1.08e-5 mm and 4.1e-7 mm apart
+        // there: two planes, not one, at tolerances below that, however their points round.
+        let cube = around([0.0, 0.0, 0.0], 10.0);
         assert!(!same_plane(
-            &foot,
-            &plane([0.0, 0.0, 1.0], [0.0, 1e9, 6.000_002]),
+            &plane([1.0, 1.0, 0.0], [0.0, 0.0, 0.0]),
+            &plane([1.0, 1.0, 0.0], [1e11, -99_999_999_999.999_98, 0.0]),
+            3.46e-6,
+            &cube
+        ));
+        let unit_cube = around([0.0, 0.0, 0.0], 1.0);
+        assert!(!same_plane(
+            &plane([1.0, 1.0, 1.0], [1e10, -1.25e9, -8.75e9]),
+            &plane([1.0, 1.0, 1.0], [1e10, -1_249_999_999.999_999_3, -8.75e9]),
+            12f64.sqrt() * 1e-7,
+            &unit_cube
+        ));
+        assert!(!same_plane(
+            &plane([0.6, 0.8, 0.0], [4e15, -3e15, 0.0]),
+            &plane([0.6, 0.8, 0.0], [0.0, 0.0, 0.0]),
             1e-6,
             &small
         ));
+    }
+
+    /// Faces on one plane share the first face of their group: three parallel faces 0, 0.75 and
+    /// 1.5 tolerances apart make two groups, whichever comes first, never one face pointing at
+    /// another that is itself in a group.
+    #[test]
+    fn plane_groups_name_a_face_every_face_of_the_group_lies_on() {
+        let k = Kernel::new(&crate::KernelOptions::default());
+        let tol = 1e-3;
+        let region = Extent3d::from_points(Vec3::new(-5.0, -5.0, -5.0), Vec3::new(5.0, 5.0, 5.0));
+        let at = |z: f64| Some(plane([0.0, 0.0, 1.0], [0.0, 0.0, z]));
+        let groups =
+            plane_groups(&k, &[at(0.0), at(0.75 * tol), at(1.5 * tol)], tol, &region).unwrap();
+        assert_eq!(groups, vec![Some(0), Some(0), Some(2)]);
+        let groups =
+            plane_groups(&k, &[at(0.75 * tol), at(0.0), at(1.5 * tol)], tol, &region).unwrap();
+        assert_eq!(groups, vec![Some(0), Some(0), Some(0)]);
+        for (i, g) in groups.iter().enumerate() {
+            let g = g.unwrap();
+            assert_eq!(
+                groups[g],
+                Some(g),
+                "face {i}'s group starts at a face of its own group"
+            );
+        }
+        let groups = plane_groups(
+            &k,
+            &[
+                None,
+                at(0.0),
+                Some(cylinder([0.0; 3], [1.0, 0.0, 0.0], 1.0)),
+            ],
+            tol,
+            &region,
+        )
+        .unwrap();
+        assert_eq!(groups, vec![None, Some(1), None]);
+    }
+
+    /// A full-round end only between planes it meets along an edge: a quarter round between
+    /// z = -2 and x = 2 is no end because some other face lies in z = 2.
+    #[test]
+    fn a_full_round_end_meets_both_planes() {
+        let surfaces = [
+            Some(cylinder([0.0, 0.0, 0.0], [0.0, 1.0, 0.0], 2.0)),
+            Some(plane([0.0, 0.0, -1.0], [0.0, 0.0, -2.0])),
+            Some(plane([1.0, 0.0, 0.0], [2.0, 0.0, 0.0])),
+            Some(plane([0.0, 0.0, 1.0], [0.0, 0.0, 2.0])),
+        ];
+        assert!(
+            full_round(&surfaces, 0),
+            "as surfaces alone, the far plane makes it an end"
+        );
+        let meets = |face, shares_edge| Tangent { face, shares_edge };
+        let quarter = [meets(1, true), meets(2, true), meets(3, false)];
+        assert!(!full_round(&met(&surfaces, 0, &quarter), 0));
+        let end = [meets(1, true), meets(2, true), meets(3, true)];
+        assert!(full_round(&met(&surfaces, 0, &end), 0));
     }
 
     /// A missing answer about the geometry reads as none; a cancel, a call the kernel doesn't
