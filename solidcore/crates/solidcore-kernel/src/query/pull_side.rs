@@ -125,8 +125,8 @@ pub enum Catch {
     /// Nothing found.
     Free,
     /// A plane square to the pull that faces back at the plane with material between them:
-    /// the top of a window through a wall. A ray from just under the face straight toward the
-    /// plane meets a face that looks back up at it (a floor) before the plane. A face open to
+    /// the top of a window through a wall. A ray from the face straight toward the plane meets
+    /// a face that looks back up at it (a floor) under it and before the plane. A face open to
     /// the plane, like the ceiling of a pocket cut from the parting face, meets none. One ray,
     /// from the face's point nearest its plane's recorded point: a face only partly over
     /// material can be missed.
@@ -248,7 +248,10 @@ pub fn lie(surface: Option<&Analytic>, pull: &Pull) -> Lie {
 /// How many of `surfaces` are planes lying in the plane `pull` starts from, within the pull's
 /// distance from the plane everywhere inside `region` (the body's box), as [`same_plane`]
 /// compares two planes: a plane at a slant to it is not in it however close one of its points
-/// is. `None` for a pull with no direction or a number that is not finite, as [`faces_on_side`]
+/// is. A plane is surely in it only within its rounding, which grows with the distance from its
+/// given point (and the pull's origin) to the box: at more than some 1e5 times the body's size
+/// from the box, at the parting plane's tolerance of 1e-9 times the size, no face is counted.
+/// `None` for a pull with no direction or a number that is not finite, as [`faces_on_side`]
 /// refuses it.
 #[must_use]
 pub fn faces_on_plane(
@@ -564,9 +567,12 @@ fn overhangs(k: &mut Kernel, b: &mut Brep, f: FaceId, point: Point3, pull: &Pull
     if pull.height(at) <= pull.on_plane {
         return Ok(false);
     }
-    // The ray starts on the face itself, so a floor however close under it is ahead of it; the
+    // The ray starts on the face itself, so a floor however close under it is ahead of it. The
     // face's own surface faces back at the plane, so the floor test below (a normal facing up)
-    // never takes it.
+    // never takes it; and where the start lies on the face's edge, the faces meeting there are
+    // hit where the ray starts, so a hit counts only past `touch` under the face (the body's
+    // scale for a point on two faces at once).
+    let touch = (pull.size * 1e-9).max(1e-9);
     let Ok(ray) = Ray::new(at, -p) else {
         return Ok(false);
     };
@@ -576,7 +582,7 @@ fn overhangs(k: &mut Kernel, b: &mut Brep, f: FaceId, point: Point3, pull: &Pull
     // A floor counts wherever the ray meets it between the face and the plane: judged by its
     // height above the plane, so one just behind the plane is not a floor.
     for h in hits {
-        if h.distance >= 0.0
+        if h.distance > touch
             && h.face != f
             && pull.height(h.point) > pull.on_plane
             && normal_at(k, b, h.face, h.point)?.is_some_and(|n| n.dot(p) > 1e-6)
@@ -847,6 +853,14 @@ mod tests {
         assert_eq!(faces_on_plane(&[itself, off], &exact, &region), Some(1));
         let lying = Some(cylinder([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], 3.0));
         assert_eq!(lie(lying.as_ref(), &exact), Lie::CutThroughAxis);
+        // at the parting plane's own tolerance, 1e-9 times the body's size: a face exactly in the
+        // plane counts over a body at the origin, and one 1.1e-8 mm off it doesn't
+        let fine = Pull {
+            on_plane: 1e-8,
+            ..xy()
+        };
+        let just_off = Some(plane([0.0, 0.0, 1.0], [0.0, 0.0, 1.1e-8]));
+        assert_eq!(faces_on_plane(&[on, just_off], &fine, &region), Some(1));
         // a direction so short its square underflows is still a direction
         let tiny = Pull {
             direction: Vec3::new(0.0, 0.0, 1e-200),
@@ -955,9 +969,10 @@ mod tests {
         ));
     }
 
-    /// Faces on one plane share the first face of their group: three parallel faces 0, 0.75 and
-    /// 1.5 tolerances apart make two groups, whichever comes first, never one face pointing at
-    /// another that is itself in a group.
+    /// Faces on one plane share the first face of their group, and every face of a group lies on
+    /// that face's plane, whatever their order: three parallel faces 0, 0.75 and 1.5 tolerances
+    /// apart make two groups in that order, and one when the middle one comes first (both others
+    /// lie within a tolerance of it); a face never points at another that is itself in a group.
     #[test]
     fn plane_groups_name_a_face_every_face_of_the_group_lies_on() {
         let k = Kernel::new(&crate::KernelOptions::default());
