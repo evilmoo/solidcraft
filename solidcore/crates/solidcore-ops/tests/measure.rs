@@ -2281,34 +2281,64 @@ fn pull_side_finds_each_face_s_facts_on_a_block() {
         ..pull
     };
     assert!(b.pull_side(&order, &surfaces, &none).is_err());
-    // A wedge whose underside (y = 1) faces back at the plane y = 0 over nothing, with sides
-    // leaning in toward its top: given by a point beyond its +X edge, the underside's ray
-    // starts on that edge, where the leaning side (looking a little up) is met at once. That
-    // side is no floor under it: the underside is free.
-    let wedge =
-        solidcore_ops::make_wedge([-2.0, 1.0, -2.0], [4.0, 4.0, 4.0], [1.0, 3.0], [0.0, 4.0])
-            .unwrap();
-    let (record, order) = wedge.to_record().unwrap();
-    let mut surfaces = analytic_surfaces(&wedge, &record, &order);
-    let under = surfaces.iter().position(|s| {
-        matches!(s, Some(solidcore_ops::face_surface::Analytic::Plane { normal, point }) if normal[1] < -0.99 && (point[1] - 1.0).abs() < 1e-9)
-    });
-    if let Some(Some(solidcore_ops::face_surface::Analytic::Plane { point, .. })) =
-        under.and_then(|u| surfaces.get_mut(u))
     {
-        *point = [100.0, 1.0, 0.0];
+        // A wedge whose underside (y = 1) faces back at the plane y = 0 over nothing, with sides
+        // leaning in toward its top: given by a point beyond its +X edge, the underside's ray
+        // starts on that edge, where the leaning side (looking a little up) is met at once. That
+        // side is no floor under it: the underside is free.
+        let wedge =
+            solidcore_ops::make_wedge([-2.0, 1.0, -2.0], [4.0, 4.0, 4.0], [1.0, 3.0], [0.0, 4.0])
+                .unwrap();
+        let (record, order) = wedge.to_record().unwrap();
+        let mut surfaces = analytic_surfaces(&wedge, &record, &order);
+        let under = surfaces.iter().position(|s| {
+            matches!(s, Some(solidcore_ops::face_surface::Analytic::Plane { normal, point }) if normal[1] < -0.99 && (point[1] - 1.0).abs() < 1e-9)
+        });
+        if let Some(Some(solidcore_ops::face_surface::Analytic::Plane { point, .. })) =
+            under.and_then(|u| surfaces.get_mut(u))
+        {
+            *point = [100.0, 1.0, 0.0];
+        }
+        let up = Pull {
+            origin: [0.0; 3],
+            direction: [0.0, 1.0, 0.0],
+            on_plane: 1e-9,
+            size: 8.0,
+        };
+        let faces = wedge.pull_side(&order, &surfaces, &up).unwrap().faces;
+        assert!(
+            under.is_some_and(|u| faces.get(u).is_some_and(|f| f.catch == Catch::Free)),
+            "{under:?} {faces:?}"
+        );
+
+        // The same at a curved edge: a cylinder about Z cut flat at x = 1, its flat side facing back
+        // at x = 0 over nothing. Given by a point past its rim, the ray starts on the rim, where the
+        // cylinder (looking out and up the pull) is met at once: no floor, the flat side is free.
+        let cut = boolean(
+            make_cylinder([0.0, 0.0, 0.0], 2.0, 4.0).unwrap(),
+            make_box([-3.0, -3.0, -1.0], [4.0, 6.0, 6.0]).unwrap(),
+            BooleanOp::Subtract,
+        )
+        .unwrap()
+        .unwrap();
+        let (record, order) = cut.to_record().unwrap();
+        let mut surfaces = analytic_surfaces(&cut, &record, &order);
+        let flat = surfaces.iter().position(|s| {
+            matches!(s, Some(solidcore_ops::face_surface::Analytic::Plane { normal, point }) if normal[0] < -0.99 && (point[0] - 1.0).abs() < 1e-9)
+        });
+        if let Some(Some(solidcore_ops::face_surface::Analytic::Plane { point, .. })) =
+            flat.and_then(|u| surfaces.get_mut(u))
+        {
+            *point = [1.0, 100.0, 2.0];
+        }
+        let faces = cut.pull_side(&order, &surfaces, &pull).unwrap().faces;
+        assert!(
+            flat.is_some_and(|u| faces
+                .get(u)
+                .is_some_and(|f| f.lie == Lie::Across && f.catch == Catch::Free)),
+            "{flat:?} {faces:?}"
+        );
     }
-    let up = Pull {
-        origin: [0.0; 3],
-        direction: [0.0, 1.0, 0.0],
-        on_plane: 1e-9,
-        size: 8.0,
-    };
-    let faces = wedge.pull_side(&order, &surfaces, &up).unwrap().faces;
-    assert!(
-        under.is_some_and(|u| faces.get(u).is_some_and(|f| f.catch == Catch::Free)),
-        "{under:?} {faces:?}"
-    );
 
     // a surface for each face, no fewer and no more
     let short = surfaces.get(..5).unwrap();
