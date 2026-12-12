@@ -2879,6 +2879,13 @@ fn parting_draft_dialog_planes_and_kept_faces() {
     let mut d = Dialog::for_command(&h.app, "solid.parting_draft").unwrap();
     d.inputs[0].items = vec![Sel::Plane { name: "XY".into(), feature: None }];
     assert!(!crate::dialogs::parting_draft_flat_back(&h.app, &d.inputs, d.extra.get("plane"), d.editing.map(|(id, _)| id)));
+    // the row keeps the answer for the picks it was worked out for, and works it out again when
+    // they change: a saved plane at the block's own bottom only touches it
+    let cache = std::cell::RefCell::new(None);
+    assert!(!crate::dialogs::parting_draft_flat_back_kept(&h.app, &cache, &d.inputs, None, None));
+    assert!(!crate::dialogs::parting_draft_flat_back_kept(&h.app, &cache, &d.inputs, None, None));
+    let bottom = json!({"origin": [0, 0, 0], "normal": [0, 0, 1]});
+    assert!(crate::dialogs::parting_draft_flat_back_kept(&h.app, &cache, &d.inputs, Some(&bottom), None));
 }
 
 /// The Offset Face dialog sends the body clicked where two bodies touch flush, so that body moves.

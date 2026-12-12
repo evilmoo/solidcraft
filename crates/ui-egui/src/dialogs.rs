@@ -1021,6 +1021,10 @@ pub struct Dialog {
     shell_chain: std::cell::RefCell<Option<ShellChain>>,
     /// The edges an Along Path's Tangent chain runs along, lit with its pick and never sent.
     path_chain: std::cell::RefCell<Option<PathChain>>,
+    /// Parting Draft's Split check ([`parting_draft_flat_back`]) for the picks it was worked out
+    /// for: the row reads it on every repaint, and editing a placed feature it maps the plane
+    /// through the placed world before the feature, too slow for each frame.
+    pub(crate) parting_flat_back: std::cell::RefCell<Option<(String, bool)>>,
     pick_listing: std::cell::RefCell<Option<std::sync::Arc<pick_list::Listing>>>,
     /// An extrude Press Pull opened with nothing selected: its first pick may be a curved face or
     /// an edge, which reopens Press Pull on it (an offset or a fillet).
@@ -1440,6 +1444,7 @@ impl Dialog {
             marked: None,
             shell_chain: Default::default(),
             path_chain: Default::default(),
+            parting_flat_back: Default::default(),
             pick_listing: Default::default(),
             press_pull: false,
             op_auto: Default::default(),
@@ -13081,6 +13086,30 @@ fn parting_draft_picked_plane(app: &SolveApp, inputs: &[SelInput], editing: Opti
         Some(Sel::Plane { name, feature }) => Some(shown_origin_plane_for(app, name, target).unwrap_or_else(|| json!(Sel::pick_key(name, *feature)))),
         sel => plane_value(s, sel),
     }
+}
+
+/// [`parting_draft_flat_back`], worked out again only when the plane or body picked, the saved
+/// plane, the feature edited, the active component or the design changes (kept in `cache`; the
+/// design by its document, which every edit and undo replaces).
+pub(crate) fn parting_draft_flat_back_kept(
+    app: &SolveApp,
+    cache: &std::cell::RefCell<Option<(String, bool)>>,
+    inputs: &[SelInput],
+    saved: Option<&Value>,
+    editing: Option<u64>,
+) -> bool {
+    let picks = |i: usize| inputs.get(i).map(|input| input.items.as_slice()).unwrap_or_default();
+    let s = &app.session;
+    let design = std::sync::Arc::as_ptr(&s.doc) as usize;
+    let key = json!([picks(0), picks(1), saved, editing, s.active_component, design, s.pending_moves.len()]).to_string();
+    if let Some((kept, answer)) = cache.borrow().as_ref()
+        && *kept == key
+    {
+        return *answer;
+    }
+    let answer = parting_draft_flat_back(app, inputs, saved, editing);
+    *cache.borrow_mut() = Some((key, answer));
+    answer
 }
 
 /// Whether Parting Draft's plane only touches its body (a flat-back pattern): then there is one
