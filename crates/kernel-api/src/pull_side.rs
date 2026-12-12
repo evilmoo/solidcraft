@@ -76,7 +76,6 @@ pub struct Tangent {
     pub shares_edge: bool,
 }
 
-/// What a kernel finds about one face of a body against a pull.
 /// The faces of a body in the plane a pull starts from ([`crate::Measures::faces_on_pull_plane`]),
 /// by the way each faces: its outward normal along the pull, against it, or not read.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -89,6 +88,7 @@ pub struct PlaneFaces {
     pub against: usize,
 }
 
+/// What a kernel finds about one face of a body against a pull.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FaceFacts {
     /// How its surface lies against the pull.
