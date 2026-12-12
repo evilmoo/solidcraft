@@ -847,7 +847,10 @@ pub(crate) fn evaluate(
     // other, a ledge looking back over the gap, or the other sticking out past it), however many
     // faces there are.
     let (after, before) = (kernel::faces_on_pull_plane(&joined.body, &pull(1.0))?, kernel::faces_on_pull_plane(&mb.body, &pull(1.0))?);
-    let new_way = |now: usize, was: usize| now > 0 && was == 0;
+    // (only where every face in the plane before was read: one not read then might have faced
+    // that way)
+    let read_all = before.count == before.along + before.against;
+    let new_way = |now: usize, was: usize| read_all && now > 0 && was == 0;
     if after.count > before.count || new_way(after.along, before.along) || new_way(after.against, before.against) {
         // Faces left alone at the parting line (natural draft) don't move, while the walls they
         // meet on the other side do: name them, and what to try.
