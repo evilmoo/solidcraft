@@ -5,7 +5,7 @@
 //! answer handed back.
 
 use solidcore::query::pull_side::{self as ps, Face};
-pub use solidcore::query::pull_side::{Catch, FaceFacts, Lie, Shape, Tangent};
+pub use solidcore::query::pull_side::{Catch, FaceFacts, InPlane, Lie, Shape, Tangent};
 use solidcore::Vec3;
 
 use crate::body::Body;
@@ -67,11 +67,12 @@ pub struct PullSide {
 
 impl Answer for PullSide {}
 
-/// How many faces of a body lie in the plane a pull starts from ([`Body::faces_on_plane`]).
+/// The faces of a body in the plane a pull starts from ([`Body::faces_on_plane`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OnPlane {
-    /// The count; `None` for a pull with no direction or a number that is not finite.
-    pub count: Option<usize>,
+    /// The faces, by the way each faces; `None` for a pull with no direction or a number that is
+    /// not finite.
+    pub faces: Option<InPlane>,
 }
 
 impl Answer for OnPlane {}
@@ -112,9 +113,8 @@ impl Body {
         })
     }
 
-    /// How many of this body's faces are planes lying in the plane `pull` starts from, over
-    /// the body's box (the kernel's [`ps::faces_on_plane`]). `surfaces` as for
-    /// [`Body::pull_side`].
+    /// This body's faces in the plane `pull` starts from, over the body's box, by the way each
+    /// faces (the kernel's [`ps::faces_in_plane`]). `surfaces` as for [`Body::pull_side`].
     ///
     /// # Errors
     /// [`crate::Error::Argument`] for a count of surfaces that is not the body's face count;
@@ -128,12 +128,20 @@ impl Body {
         if surfaces.len() != order.faces.len() {
             return Err(crate::Error::Argument);
         }
-        let surfaces = kernel_surfaces(surfaces);
+        let faces = surfaces
+            .iter()
+            .enumerate()
+            .map(|(i, surface)| {
+                order::face(order, i).map(|face| Face {
+                    face,
+                    surface: surface.map(Analytic::kernel),
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
         let pull = pull.kernel();
         with_body("faces_on_plane", self, |k, b| {
-            let region = solidcore::query::api_queries::brep_bounding_box(k, b, false)?;
             Ok(OnPlane {
-                count: ps::faces_on_plane(&surfaces, &pull, &region),
+                faces: ps::faces_in_plane(k, b, &faces, &pull)?,
             })
         })
     }

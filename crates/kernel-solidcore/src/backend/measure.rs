@@ -45,7 +45,7 @@ impl Measures for Solidcore {
         crate::pull_side::pull_side_facts(body, pull)
     }
 
-    fn faces_on_pull_plane(&self, body: &Body, pull: &Pull) -> Result<usize> {
+    fn faces_on_pull_plane(&self, body: &Body, pull: &Pull) -> Result<solidcraft_kernel_api::pull_side::PlaneFaces> {
         crate::pull_side::faces_on_pull_plane(body, pull)
     }
 }

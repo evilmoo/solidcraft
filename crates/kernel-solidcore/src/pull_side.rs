@@ -7,7 +7,7 @@
 use solidcore_ops::face_surface::Analytic;
 use solidcore_ops::pull_side as ps;
 use solidcore_record::Vec3;
-use solidcraft_kernel_api::pull_side::{Catch, FaceFacts, Lie, Pull, Shape, Tangent};
+use solidcraft_kernel_api::pull_side::{Catch, FaceFacts, Lie, PlaneFaces, Pull, Shape, Tangent};
 
 use crate::{Body, FaceSurface, KernelError, Result};
 
@@ -81,15 +81,16 @@ pub fn pull_side_facts(b: &Body, pull: &Pull) -> Result<Vec<FaceFacts>> {
     Ok(side.faces.into_iter().map(facts).collect())
 }
 
-/// How many faces of `b` are planes lying in the plane `pull` starts from, over the body's box.
+/// The faces of `b` in the plane `pull` starts from, over the body's box, by the way each faces.
 ///
 /// # Errors
 /// [`KernelError::Invalid`] for a pull with no direction, as [`pull_side_facts`] refuses it;
 /// [`KernelError::Failed`] for a mesh body; why solidcore can't take an exact body's record, and
 /// its failure.
-pub fn faces_on_pull_plane(b: &Body, pull: &Pull) -> Result<usize> {
+pub fn faces_on_pull_plane(b: &Body, pull: &Pull) -> Result<PlaneFaces> {
     let form = b.ops_body_result("pull side", || KernelError::Failed("pull side: the body has no exact faces".into()))?;
     let (body, order) = &*form;
     let on = body.faces_on_plane(order, &surfaces(b), &ops_pull(pull, b.size())).map_err(|e| crate::body::ops_failure("pull side", e))?;
-    on.count.ok_or_else(|| KernelError::Invalid("pull side: a pull with no direction".into()))
+    let faces = on.faces.ok_or_else(|| KernelError::Invalid("pull side: a pull with no direction".into()))?;
+    Ok(PlaneFaces { count: faces.count(), along: faces.along, against: faces.against })
 }

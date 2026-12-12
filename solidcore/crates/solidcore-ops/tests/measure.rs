@@ -2350,17 +2350,34 @@ fn pull_side_finds_each_face_s_facts_on_a_block() {
     let at_zero = make_box([0.0, -15.0, -10.0], [20.0, 30.0, 20.0]).unwrap();
     let (record, order) = at_zero.to_record().unwrap();
     let surfaces = analytic_surfaces(&at_zero, &record, &order);
+    // its end at x = 0 faces back against the pull (its outward normal is -X)
     let on = at_zero.faces_on_plane(&order, &surfaces, &pull).unwrap();
-    assert_eq!(on.count, Some(1));
+    assert_eq!(
+        on.faces,
+        Some(solidcore_ops::pull_side::InPlane {
+            along: 0,
+            against: 1,
+            unread: 0
+        })
+    );
+    // the block on the other side of the plane: its end at x = 0 faces along the pull
+    let behind = make_box([-20.0, -15.0, -10.0], [20.0, 30.0, 20.0]).unwrap();
+    let (record, order) = behind.to_record().unwrap();
+    let surfaces = analytic_surfaces(&behind, &record, &order);
+    let on = behind.faces_on_plane(&order, &surfaces, &pull).unwrap();
+    assert_eq!(on.faces.map(|f| (f.along, f.against)), Some((1, 0)));
     let off = make_box([0.001, -15.0, -10.0], [20.0, 30.0, 20.0]).unwrap();
     let (record, order) = off.to_record().unwrap();
     let surfaces = analytic_surfaces(&off, &record, &order);
     assert_eq!(
-        off.faces_on_plane(&order, &surfaces, &pull).unwrap().count,
+        off.faces_on_plane(&order, &surfaces, &pull)
+            .unwrap()
+            .faces
+            .map(|f| f.count()),
         Some(0)
     );
     assert_eq!(
-        off.faces_on_plane(&order, &surfaces, &none).unwrap().count,
+        off.faces_on_plane(&order, &surfaces, &none).unwrap().faces,
         None
     );
 }
