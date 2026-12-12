@@ -115,6 +115,34 @@ fn unequal_halves_meet_on_one_outline_with_no_step() {
     assert!((top.3 - 1200.0).abs() < 1e-6, "the top keeps its size: {top:?}");
 }
 
+/// Enlarge with a lower wall kept, under an upper side narrower than the lower in X (as wide in
+/// Y): the lower top shows as two strips in the parting plane, both looking up. The upper walls
+/// grow out past the kept wall, so on that side the upper would overhang it, a ledge looking down
+/// over the gap in place of the strip: as many faces in the plane as before, but one looking a
+/// way none did. Refused, and nothing changes.
+#[test]
+fn a_kept_wall_the_other_side_grows_past_is_refused_as_a_step() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 10, "width": 10, "height": 10, "corner": [0, 0, 0], "body_name": "Part"}));
+    run(&mut s, "solid.box", json!({"length": 8, "width": 10, "height": 10, "corner": [1, 0, 10], "operation": "join", "targets": ["Part"]}));
+    let (before, ..) = measure(&mut s);
+    let features = s.doc.features.len();
+    let p = json!({"plane": plane_at(10.0), "angle": 10, "method": "enlarge", "exclude": [[0, 5, 5]]});
+    match s.execute("solid.parting_draft", &p) {
+        Err(e) => {
+            let e = e.to_string();
+            assert!(e.contains("don't meet on the same outline"), "{e}");
+            assert_eq!(s.doc.features.len(), features, "nothing was added");
+            assert_eq!(measure(&mut s).0, before);
+        }
+        // built only with no face in the plane looking down
+        Ok(_) => {
+            let fs = faces(&mut s, "Part");
+            assert!(!fs.iter().any(|(_, nz, z, _)| nz.is_some_and(|n| n < -0.999) && (z - 10.0).abs() < 1e-6), "a ledge looking down: {fs:?}");
+        }
+    }
+}
+
 /// A flat-back pattern: the plane lies on the bottom face; everything is drafted up from it, with
 /// no split, and the walls keep their names.
 #[test]
