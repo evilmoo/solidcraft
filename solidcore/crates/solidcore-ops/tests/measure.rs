@@ -2180,8 +2180,8 @@ fn pull_side_finds_each_face_s_facts_on_a_block() {
         "{tops:?} {ids:?}"
     );
 
-    // A window 0.02 mm high through a block 10 m across: the ray starts 0.014 mm under the
-    // ceiling (x = 7), so it meets the floor (x = 6.98) 0.006 mm on, which still counts.
+    // A window 0.02 mm high through a block 10 m across: the ray from the ceiling (x = 7) meets
+    // the floor (x = 6.98) 0.02 mm on, which counts.
     let big = || make_box([-20.0, -5000.0, -5000.0], [40.0, 10000.0, 10000.0]).unwrap();
     let narrow = make_box([6.98, -6000.0, -5.0], [0.02, 12000.0, 10.0]).unwrap();
     let b = boolean(big(), narrow, BooleanOp::Subtract)
@@ -2226,9 +2226,8 @@ fn pull_side_finds_each_face_s_facts_on_a_block() {
         ceiling.is_some_and(|f| faces.get(f).is_some_and(|x| x.catch == Catch::Overhang)),
         "{ceiling:?} {faces:?}"
     );
-    // A window whose floor lies just behind the plane (x = -0.005, nearer than the 0.014 mm the
-    // ray starts under the ceiling): the ray meets the floor, but behind the plane, so the
-    // window still opens onto it.
+    // A window whose floor lies just behind the plane (x = -0.005): the ray meets the floor, but
+    // behind the plane, so the window still opens onto it.
     let behind = make_box([-0.005, -6000.0, -5.0], [7.005, 12000.0, 10.0]).unwrap();
     let b = boolean(big(), behind, BooleanOp::Subtract)
         .unwrap()
@@ -2282,6 +2281,35 @@ fn pull_side_finds_each_face_s_facts_on_a_block() {
         ..pull
     };
     assert!(b.pull_side(&order, &surfaces, &none).is_err());
+    // A wedge whose underside (y = 1) faces back at the plane y = 0 over nothing, with sides
+    // leaning in toward its top: given by a point beyond its +X edge, the underside's ray
+    // starts on that edge, where the leaning side (looking a little up) is met at once. That
+    // side is no floor under it: the underside is free.
+    let wedge =
+        solidcore_ops::make_wedge([-2.0, 1.0, -2.0], [4.0, 4.0, 4.0], [1.0, 3.0], [0.0, 4.0])
+            .unwrap();
+    let (record, order) = wedge.to_record().unwrap();
+    let mut surfaces = analytic_surfaces(&wedge, &record, &order);
+    let under = surfaces.iter().position(|s| {
+        matches!(s, Some(solidcore_ops::face_surface::Analytic::Plane { normal, point }) if normal[1] < -0.99 && (point[1] - 1.0).abs() < 1e-9)
+    });
+    if let Some(Some(solidcore_ops::face_surface::Analytic::Plane { point, .. })) =
+        under.and_then(|u| surfaces.get_mut(u))
+    {
+        *point = [100.0, 1.0, 0.0];
+    }
+    let up = Pull {
+        origin: [0.0; 3],
+        direction: [0.0, 1.0, 0.0],
+        on_plane: 1e-9,
+        size: 8.0,
+    };
+    let faces = wedge.pull_side(&order, &surfaces, &up).unwrap().faces;
+    assert!(
+        under.is_some_and(|u| faces.get(u).is_some_and(|f| f.catch == Catch::Free)),
+        "{under:?} {faces:?}"
+    );
+
     // a surface for each face, no fewer and no more
     let short = surfaces.get(..5).unwrap();
     assert!(b.pull_side(&order, short, &pull).is_err());
