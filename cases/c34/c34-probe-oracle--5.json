@@ -1,0 +1,99 @@
+{
+ "commands": [
+  {
+   "command": "document.units",
+   "params": {
+    "units": "mm"
+   }
+  },
+  {
+   "command": "solid.box",
+   "params": {
+    "length": "42 mm",
+    "width": "44 mm",
+    "height": "56 mm",
+    "corner": [
+     -21,
+     -22,
+     0
+    ],
+    "body_name": "B"
+   }
+  },
+  {
+   "command": "solid.draft",
+   "params": {
+    "faces": [
+     [
+      21,
+      0,
+      28
+     ]
+    ],
+    "angle": "-5 deg",
+    "neutral": {
+     "origin": [
+      0,
+      0,
+      0
+     ],
+     "normal": [
+      0,
+      0,
+      1
+     ]
+    },
+    "body": "B"
+   }
+  },
+  {
+   "command": "solid.fillet",
+   "params": {
+    "edges": [
+     [
+      23.44968257872587,
+      22,
+      28
+     ],
+     [
+      -21,
+      22,
+      28
+     ],
+     [
+      23.44968257872587,
+      -22,
+      28
+     ],
+     [
+      -21,
+      -22,
+      28
+     ]
+    ],
+    "radius": "12 mm",
+    "name": "Vertical"
+   }
+  },
+  {
+   "command": "solid.fillet",
+   "params": {
+    "edges": [
+     [
+      0,
+      22,
+      56
+     ]
+    ],
+    "radius": "5 mm",
+    "name": "Rim"
+   }
+  },
+  {
+   "command": "inspect.measure",
+   "params": {
+    "summary": true
+   }
+  }
+ ]
+}

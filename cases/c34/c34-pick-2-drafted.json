@@ -1,0 +1,134 @@
+{
+ "commands": [
+  {
+   "command": "document.units",
+   "params": {
+    "units": "mm"
+   }
+  },
+  {
+   "command": "parameters.add",
+   "params": {
+    "name": "A",
+    "expression": "3 deg"
+   }
+  },
+  {
+   "command": "solid.box",
+   "params": {
+    "length": "40 mm",
+    "width": "30 mm",
+    "height": "20 mm",
+    "center": [
+     0,
+     0,
+     0
+    ],
+    "body_name": "B"
+   }
+  },
+  {
+   "command": "solid.fillet",
+   "params": {
+    "edges": [
+     [
+      20,
+      15,
+      0
+     ],
+     [
+      -20,
+      15,
+      0
+     ],
+     [
+      20,
+      -15,
+      0
+     ],
+     [
+      -20,
+      -15,
+      0
+     ]
+    ],
+    "radius": "5 mm",
+    "name": "Corners"
+   }
+  },
+  {
+   "command": "solid.fillet",
+   "params": {
+    "edges": [
+     [
+      0,
+      15,
+      10
+     ]
+    ],
+    "radius": "2 mm",
+    "name": "TopRound"
+   }
+  },
+  {
+   "command": "model.faces",
+   "params": {
+    "body": "B"
+   }
+  },
+  {
+   "command": "solid.draft",
+   "params": {
+    "faces": [
+     [
+      20,
+      0,
+      0
+     ],
+     [
+      -20,
+      0,
+      0
+     ],
+     [
+      0,
+      15,
+      0
+     ],
+     [
+      0,
+      -15,
+      0
+     ]
+    ],
+    "angle": "A",
+    "neutral": {
+     "origin": [
+      0,
+      0,
+      -10
+     ],
+     "normal": [
+      0,
+      0,
+      1
+     ]
+    },
+    "body": "B",
+    "name": "Draft1"
+   }
+  },
+  {
+   "command": "model.faces",
+   "params": {
+    "body": "B"
+   }
+  },
+  {
+   "command": "inspect.measure",
+   "params": {
+    "summary": true
+   }
+  }
+ ]
+}

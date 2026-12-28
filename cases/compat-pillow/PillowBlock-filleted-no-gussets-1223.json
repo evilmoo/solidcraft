@@ -1,0 +1,26 @@
+{
+ "commands": [
+  {
+   "command": "doc.open",
+   "params": {
+    "path": "designs/PillowBlock-filleted-no-gussets-1223.sc"
+   }
+  },
+  {
+   "command": "document.units",
+   "params": {
+    "units": "mm"
+   }
+  },
+  {
+   "command": "timeline.roll_to_end",
+   "params": {}
+  },
+  {
+   "command": "inspect.measure",
+   "params": {
+    "summary": true
+   }
+  }
+ ]
+}

@@ -1,0 +1,161 @@
+{
+ "commands": [
+  {
+   "command": "document.units",
+   "params": {
+    "units": "mm"
+   }
+  },
+  {
+   "command": "solid.box",
+   "params": {
+    "length": "40 mm",
+    "width": "30 mm",
+    "height": "20 mm",
+    "corner": [
+     -20,
+     -15,
+     -10
+    ],
+    "body_name": "B"
+   }
+  },
+  {
+   "command": "solid.fillet",
+   "params": {
+    "edges": [
+     [
+      20,
+      15,
+      0
+     ],
+     [
+      -20,
+      15,
+      0
+     ],
+     [
+      -20,
+      -15,
+      0
+     ],
+     [
+      20,
+      -15,
+      0
+     ]
+    ],
+    "radius": "5 mm",
+    "name": "Corners"
+   }
+  },
+  {
+   "command": "solid.fillet",
+   "params": {
+    "edges": [
+     [
+      0,
+      15,
+      10
+     ],
+     [
+      0,
+      -15,
+      10
+     ],
+     [
+      20,
+      0,
+      10
+     ],
+     [
+      -20,
+      0,
+      10
+     ],
+     [
+      18.535533905932738,
+      13.535533905932738,
+      10
+     ],
+     [
+      18.535533905932738,
+      -13.535533905932738,
+      10
+     ],
+     [
+      -18.535533905932738,
+      13.535533905932738,
+      10
+     ],
+     [
+      -18.535533905932738,
+      -13.535533905932738,
+      10
+     ]
+    ],
+    "radius": "2 mm",
+    "name": "Rim"
+   }
+  },
+  {
+   "command": "inspect.measure",
+   "params": {
+    "summary": true
+   }
+  },
+  {
+   "command": "solid.draft",
+   "params": {
+    "faces": [
+     [
+      0,
+      -15,
+      -5
+     ],
+     [
+      0,
+      15,
+      -5
+     ],
+     [
+      -20,
+      0,
+      -5
+     ],
+     [
+      20,
+      0,
+      -5
+     ]
+    ],
+    "angle": "3 deg",
+    "neutral": {
+     "origin": [
+      0,
+      0,
+      -10
+     ],
+     "normal": [
+      0,
+      0,
+      1
+     ]
+    },
+    "pull": [
+     0,
+     0,
+     1
+    ],
+    "body": "B",
+    "name": "Draft"
+   }
+  },
+  {
+   "command": "inspect.measure",
+   "params": {
+    "summary": true
+   }
+  }
+ ]
+}

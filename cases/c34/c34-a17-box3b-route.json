@@ -1,0 +1,97 @@
+{
+ "commands": [
+  {
+   "command": "document.units",
+   "params": {
+    "units": "mm"
+   }
+  },
+  {
+   "command": "solid.box",
+   "params": {
+    "length": "100 mm",
+    "width": "40 mm",
+    "height": "12 mm",
+    "corner": [
+     -50,
+     -20,
+     0
+    ],
+    "body_name": "B"
+   }
+  },
+  {
+   "command": "solid.box",
+   "params": {
+    "length": "44 mm",
+    "width": "40 mm",
+    "height": "50 mm",
+    "corner": [
+     -22,
+     -20,
+     12
+    ],
+    "body_name": "P"
+   }
+  },
+  {
+   "command": "solid.combine",
+   "params": {
+    "target": "B",
+    "tools": [
+     "P"
+    ],
+    "operation": "union"
+   }
+  },
+  {
+   "command": "solid.fillet",
+   "params": {
+    "edges": [
+     [
+      -50,
+      20,
+      6
+     ],
+     [
+      -36,
+      20,
+      12
+     ],
+     [
+      -50,
+      0,
+      12
+     ]
+    ],
+    "radius": "1 mm",
+    "name": "Fillet1"
+   }
+  },
+  {
+   "command": "solid.parting_draft",
+   "params": {
+    "plane": {
+     "origin": [
+      0,
+      0,
+      0
+     ],
+     "normal": [
+      0,
+      0,
+      1
+     ]
+    },
+    "angle": "1 deg",
+    "body": "B"
+   }
+  },
+  {
+   "command": "inspect.measure",
+   "params": {
+    "summary": true
+   }
+  }
+ ]
+}

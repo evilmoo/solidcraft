@@ -1,0 +1,946 @@
+{
+ "commands": [
+  {
+   "command": "document.units",
+   "params": {
+    "units": "mm"
+   }
+  },
+  {
+   "command": "timeline.add",
+   "params": {
+    "feature": {
+     "body_names": [
+      "Block"
+     ],
+     "centred": true,
+     "corner": [
+      0.0,
+      0.0,
+      6.0
+     ],
+     "height": "12",
+     "id": 1,
+     "length": "100",
+     "name": "Base",
+     "operation": "new_body",
+     "param_names": [
+      "d1",
+      "d2",
+      "d3"
+     ],
+     "requested_body_names": [
+      "Block"
+     ],
+     "suppressed": false,
+     "type": "box",
+     "width": "40"
+    }
+   }
+  },
+  {
+   "command": "timeline.add",
+   "params": {
+    "feature": {
+     "centred": true,
+     "corner": [
+      0.0,
+      0.0,
+      26.0
+     ],
+     "height": "28",
+     "id": 2,
+     "length": "44",
+     "name": "Pedestal",
+     "operation": "join",
+     "param_names": [
+      "d4",
+      "d5",
+      "d6"
+     ],
+     "suppressed": false,
+     "type": "box",
+     "width": "40"
+    }
+   }
+  },
+  {
+   "command": "timeline.add",
+   "params": {
+    "feature": {
+     "axis": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "base": [
+      0.0,
+      -20.0,
+      40.0
+     ],
+     "height": "40",
+     "id": 3,
+     "name": "Housing",
+     "operation": "join",
+     "param_names": [
+      "d7",
+      "d8"
+     ],
+     "radius": "22",
+     "suppressed": false,
+     "type": "cylinder"
+    }
+   }
+  },
+  {
+   "command": "timeline.add",
+   "params": {
+    "feature": {
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "base": [
+      40.0,
+      0.0,
+      12.0
+     ],
+     "height": "4",
+     "id": 4,
+     "name": "Boss_R",
+     "operation": "join",
+     "param_names": [
+      "d9",
+      "d10"
+     ],
+     "radius": "(16 mm) / 2",
+     "suppressed": false,
+     "type": "cylinder"
+    }
+   }
+  },
+  {
+   "command": "timeline.add",
+   "params": {
+    "feature": {
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "base": [
+      -40.0,
+      0.0,
+      12.0
+     ],
+     "height": "4",
+     "id": 5,
+     "name": "Boss_L",
+     "operation": "join",
+     "param_names": [
+      "d11",
+      "d12"
+     ],
+     "radius": "(16 mm) / 2",
+     "suppressed": false,
+     "type": "cylinder"
+    }
+   }
+  },
+  {
+   "command": "timeline.add",
+   "params": {
+    "feature": {
+     "id": 6,
+     "name": "RibSketch",
+     "plane": {
+      "name": "XZ",
+      "type": "origin"
+     },
+     "sketch": {
+      "constraints": [],
+      "counters": {
+       "l": 6
+      },
+      "curves": [
+       {
+        "a": 1,
+        "b": 2,
+        "construction": false,
+        "id": "l1",
+        "type": "line"
+       },
+       {
+        "a": 2,
+        "b": 3,
+        "construction": false,
+        "id": "l2",
+        "type": "line"
+       },
+       {
+        "a": 3,
+        "b": 4,
+        "construction": false,
+        "id": "l3",
+        "type": "line"
+       },
+       {
+        "a": 5,
+        "b": 6,
+        "construction": false,
+        "id": "l4",
+        "type": "line"
+       },
+       {
+        "a": 6,
+        "b": 7,
+        "construction": false,
+        "id": "l5",
+        "type": "line"
+       },
+       {
+        "a": 7,
+        "b": 8,
+        "construction": false,
+        "id": "l6",
+        "type": "line"
+       }
+      ],
+      "points": [
+       {
+        "fixed": true,
+        "id": "origin",
+        "pos": [
+         0.0,
+         0.0
+        ]
+       },
+       {
+        "fixed": false,
+        "id": "l1.start",
+        "pos": [
+         22.0,
+         -12.0
+        ]
+       },
+       {
+        "fixed": false,
+        "id": "l1.end",
+        "pos": [
+         30.0,
+         -12.0
+        ]
+       },
+       {
+        "fixed": false,
+        "id": "l2.end",
+        "pos": [
+         22.0,
+         -34.0
+        ]
+       },
+       {
+        "fixed": false,
+        "id": "l3.end",
+        "pos": [
+         22.0,
+         -12.0
+        ]
+       },
+       {
+        "fixed": false,
+        "id": "l4.start",
+        "pos": [
+         -22.0,
+         -12.0
+        ]
+       },
+       {
+        "fixed": false,
+        "id": "l4.end",
+        "pos": [
+         -30.0,
+         -12.0
+        ]
+       },
+       {
+        "fixed": false,
+        "id": "l5.end",
+        "pos": [
+         -22.0,
+         -34.0
+        ]
+       },
+       {
+        "fixed": false,
+        "id": "l6.end",
+        "pos": [
+         -22.0,
+         -12.0
+        ]
+       }
+      ]
+     },
+     "suppressed": false,
+     "type": "sketch"
+    }
+   }
+  },
+  {
+   "command": "timeline.add",
+   "params": {
+    "feature": {
+     "extent": {
+      "convention": "total_distance",
+      "direction": "symmetric",
+      "distance": "6"
+     },
+     "id": 7,
+     "name": "Ribs",
+     "operation": "join",
+     "param_names": [
+      "d13"
+     ],
+     "profiles": {
+      "type": "all"
+     },
+     "sketch": 6,
+     "suppressed": false,
+     "type": "extrude"
+    }
+   }
+  },
+  {
+   "command": "timeline.add",
+   "params": {
+    "feature": {
+     "id": 8,
+     "name": "PocketSketch",
+     "plane": {
+      "name": "XY",
+      "type": "origin"
+     },
+     "sketch": {
+      "constraints": [],
+      "counters": {
+       "l": 4
+      },
+      "curves": [
+       {
+        "a": 1,
+        "b": 2,
+        "construction": false,
+        "id": "l1",
+        "type": "line"
+       },
+       {
+        "a": 2,
+        "b": 3,
+        "construction": false,
+        "id": "l2",
+        "type": "line"
+       },
+       {
+        "a": 3,
+        "b": 4,
+        "construction": false,
+        "id": "l3",
+        "type": "line"
+       },
+       {
+        "a": 4,
+        "b": 5,
+        "construction": false,
+        "id": "l4",
+        "type": "line"
+       }
+      ],
+      "points": [
+       {
+        "fixed": true,
+        "id": "origin",
+        "pos": [
+         0.0,
+         0.0
+        ]
+       },
+       {
+        "fixed": false,
+        "id": "l1.start",
+        "pos": [
+         -30.0,
+         -12.0
+        ]
+       },
+       {
+        "fixed": false,
+        "id": "l1.end",
+        "pos": [
+         30.0,
+         -12.0
+        ]
+       },
+       {
+        "fixed": false,
+        "id": "l2.end",
+        "pos": [
+         30.0,
+         12.0
+        ]
+       },
+       {
+        "fixed": false,
+        "id": "l3.end",
+        "pos": [
+         -30.0,
+         12.0
+        ]
+       },
+       {
+        "fixed": false,
+        "id": "l4.end",
+        "pos": [
+         -30.0,
+         -12.0
+        ]
+       }
+      ]
+     },
+     "suppressed": false,
+     "type": "sketch"
+    }
+   }
+  },
+  {
+   "command": "timeline.add",
+   "params": {
+    "feature": {
+     "extent": {
+      "convention": "total_distance",
+      "direction": "positive",
+      "distance": "5"
+     },
+     "id": 9,
+     "name": "Pocket",
+     "operation": "cut",
+     "param_names": [
+      "d14"
+     ],
+     "profiles": {
+      "type": "all"
+     },
+     "sketch": 8,
+     "suppressed": false,
+     "type": "extrude"
+    }
+   }
+  },
+  {
+   "command": "timeline.add",
+   "params": {
+    "feature": {
+     "id": 10,
+     "name": "BoreSketch",
+     "param_names": [
+      "d15"
+     ],
+     "plane": {
+      "base": {
+       "name": "XZ",
+       "type": "origin"
+      },
+      "distance": "-20",
+      "type": "offset"
+     },
+     "sketch": {
+      "constraints": [],
+      "counters": {
+       "c": 1
+      },
+      "curves": [
+       {
+        "c": 1,
+        "construction": false,
+        "id": "c1",
+        "r": 12.5,
+        "type": "circle"
+       }
+      ],
+      "points": [
+       {
+        "fixed": true,
+        "id": "origin",
+        "pos": [
+         0.0,
+         0.0
+        ]
+       },
+       {
+        "fixed": false,
+        "id": "c1.center",
+        "pos": [
+         0.0,
+         -40.0
+        ]
+       }
+      ]
+     },
+     "suppressed": false,
+     "type": "sketch"
+    }
+   }
+  },
+  {
+   "command": "timeline.add",
+   "params": {
+    "feature": {
+     "extent": {
+      "convention": "total_distance",
+      "direction": "positive",
+      "distance": "40"
+     },
+     "id": 11,
+     "name": "Bore",
+     "operation": "cut",
+     "param_names": [
+      "d16"
+     ],
+     "profiles": {
+      "type": "all"
+     },
+     "sketch": 10,
+     "suppressed": false,
+     "type": "extrude"
+    }
+   }
+  },
+  {
+   "command": "timeline.add",
+   "params": {
+    "feature": {
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "base": [
+      40.0,
+      0.0,
+      -5.0
+     ],
+     "height": "30",
+     "id": 12,
+     "name": "BoltHole_R",
+     "operation": "cut",
+     "param_names": [
+      "d17",
+      "d18"
+     ],
+     "radius": "(9 mm) / 2",
+     "suppressed": false,
+     "type": "cylinder"
+    }
+   }
+  },
+  {
+   "command": "timeline.add",
+   "params": {
+    "feature": {
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "base": [
+      -40.0,
+      0.0,
+      -5.0
+     ],
+     "height": "30",
+     "id": 13,
+     "name": "BoltHole_L",
+     "operation": "cut",
+     "param_names": [
+      "d19",
+      "d20"
+     ],
+     "radius": "(9 mm) / 2",
+     "suppressed": false,
+     "type": "cylinder"
+    }
+   }
+  },
+  {
+   "command": "timeline.add",
+   "params": {
+    "feature": {
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "base": [
+      0.0,
+      0.0,
+      45.0
+     ],
+     "height": "30",
+     "id": 14,
+     "name": "OilHole",
+     "operation": "cut",
+     "param_names": [
+      "d21",
+      "d22"
+     ],
+     "radius": "(5 mm) / 2",
+     "suppressed": false,
+     "type": "cylinder"
+    }
+   }
+  },
+  {
+   "command": "timeline.add",
+   "params": {
+    "feature": {
+     "body": "Block",
+     "edge_names": [
+      "F1:+y|F1:+z#[F1:-x,F2:-x]",
+      "F1:+y|F2:-x",
+      "F1:+y|F1:-x",
+      "F1:+z#[F1:-x,F2:-x]|F1:-x",
+      "F1:-x|F1:-y",
+      "F1:+z#[F1:-x,F2:-x]|F1:-y",
+      "F1:-y|F2:-x",
+      "F1:+z#[F1:+x,F2:+x]|F1:-y",
+      "F1:+x|F1:-y",
+      "F1:+x|F1:+z#[F1:+x,F2:+x]",
+      "F1:+y|F1:+z#[F1:+x,F2:+x]",
+      "F1:+x|F1:+y"
+     ],
+     "edge_refs": [
+      {
+       "dir": [
+        -1.0,
+        0.0,
+        0.0
+       ],
+       "max": [
+        50.0,
+        20.0,
+        62.0
+       ],
+       "min": [
+        -50.0,
+        -20.0,
+        0.0
+       ]
+      },
+      {
+       "dir": [
+        0.0,
+        0.0,
+        1.0
+       ],
+       "max": [
+        50.0,
+        20.0,
+        62.0
+       ],
+       "min": [
+        -50.0,
+        -20.0,
+        0.0
+       ]
+      },
+      {
+       "dir": [
+        0.0,
+        0.0,
+        1.0
+       ],
+       "max": [
+        50.0,
+        20.0,
+        62.0
+       ],
+       "min": [
+        -50.0,
+        -20.0,
+        0.0
+       ]
+      },
+      {
+       "dir": [
+        0.0,
+        -1.0,
+        0.0
+       ],
+       "max": [
+        50.0,
+        20.0,
+        62.0
+       ],
+       "min": [
+        -50.0,
+        -20.0,
+        0.0
+       ]
+      },
+      {
+       "dir": [
+        0.0,
+        0.0,
+        1.0
+       ],
+       "max": [
+        50.0,
+        20.0,
+        62.0
+       ],
+       "min": [
+        -50.0,
+        -20.0,
+        0.0
+       ]
+      },
+      {
+       "dir": [
+        1.0,
+        0.0,
+        0.0
+       ],
+       "max": [
+        50.0,
+        20.0,
+        62.0
+       ],
+       "min": [
+        -50.0,
+        -20.0,
+        0.0
+       ]
+      },
+      {
+       "dir": [
+        0.0,
+        0.0,
+        1.0
+       ],
+       "max": [
+        50.0,
+        20.0,
+        62.0
+       ],
+       "min": [
+        -50.0,
+        -20.0,
+        0.0
+       ]
+      },
+      {
+       "dir": [
+        1.0,
+        0.0,
+        0.0
+       ],
+       "max": [
+        50.0,
+        20.0,
+        62.0
+       ],
+       "min": [
+        -50.0,
+        -20.0,
+        0.0
+       ]
+      },
+      {
+       "dir": [
+        0.0,
+        0.0,
+        1.0
+       ],
+       "max": [
+        50.0,
+        20.0,
+        62.0
+       ],
+       "min": [
+        -50.0,
+        -20.0,
+        0.0
+       ]
+      },
+      {
+       "dir": [
+        0.0,
+        1.0,
+        0.0
+       ],
+       "max": [
+        50.0,
+        20.0,
+        62.0
+       ],
+       "min": [
+        -50.0,
+        -20.0,
+        0.0
+       ]
+      },
+      {
+       "dir": [
+        -1.0,
+        0.0,
+        0.0
+       ],
+       "max": [
+        50.0,
+        20.0,
+        62.0
+       ],
+       "min": [
+        -50.0,
+        -20.0,
+        0.0
+       ]
+      },
+      {
+       "dir": [
+        0.0,
+        0.0,
+        1.0
+       ],
+       "max": [
+        50.0,
+        20.0,
+        62.0
+       ],
+       "min": [
+        -50.0,
+        -20.0,
+        0.0
+       ]
+      }
+     ],
+     "edges": [
+      [
+       -36.0,
+       20.0,
+       12.0
+      ],
+      [
+       -22.0,
+       20.0,
+       26.0
+      ],
+      [
+       -50.0,
+       20.0,
+       6.0
+      ],
+      [
+       -50.0,
+       0.0,
+       12.0
+      ],
+      [
+       -50.0,
+       -20.0,
+       6.0
+      ],
+      [
+       -36.0,
+       -20.0,
+       12.0
+      ],
+      [
+       -22.0,
+       -20.0,
+       26.0
+      ],
+      [
+       36.0,
+       -20.0,
+       12.0
+      ],
+      [
+       50.0,
+       -20.0,
+       6.0
+      ],
+      [
+       50.0,
+       0.0,
+       12.0
+      ],
+      [
+       36.0,
+       20.0,
+       12.0
+      ],
+      [
+       50.0,
+       20.0,
+       6.0
+      ]
+     ],
+     "face_names": [],
+     "faces": [],
+     "id": 15,
+     "name": "Fillet1",
+     "overflow": "keep_edges",
+     "param_names": [
+      "d23"
+     ],
+     "radius": "1 mm",
+     "suppressed": false,
+     "turn": "auto",
+     "type": "fillet"
+    }
+   }
+  },
+  {
+   "command": "timeline.add",
+   "params": {
+    "feature": {
+     "angle": "1 deg",
+     "body": "Block",
+     "exclude": [
+      [
+       -4.028621993156435,
+       -8.254221444888174,
+       28.23324303705084
+      ]
+     ],
+     "face_names": [
+      "F11:side:c1"
+     ],
+     "id": 16,
+     "name": "PartingDraft1",
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "param_names": [
+      "d24"
+     ],
+     "plane": {
+      "name": "XY",
+      "type": "origin"
+     },
+     "suppressed": false,
+     "type": "parting_draft"
+    }
+   }
+  },
+  {
+   "command": "inspect.measure",
+   "params": {
+    "summary": true
+   }
+  }
+ ]
+}

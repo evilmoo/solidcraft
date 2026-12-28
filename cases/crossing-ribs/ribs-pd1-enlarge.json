@@ -1,0 +1,94 @@
+{
+ "commands": [
+  {
+   "command": "document.units",
+   "params": {
+    "units": "mm"
+   }
+  },
+  {
+   "command": "solid.box",
+   "params": {
+    "name": "Rib1",
+    "corner": [
+     -4,
+     0,
+     0
+    ],
+    "length": 8,
+    "width": 44,
+    "height": 30,
+    "operation": "new"
+   }
+  },
+  {
+   "command": "solid.cylinder",
+   "params": {
+    "name": "Rib1Top",
+    "base": [
+     0,
+     0,
+     30
+    ],
+    "radius": 4,
+    "height": 44,
+    "axis": [
+     0,
+     1,
+     0
+    ],
+    "operation": "join"
+   }
+  },
+  {
+   "command": "solid.box",
+   "params": {
+    "name": "Rib2",
+    "corner": [
+     -22,
+     18,
+     0
+    ],
+    "length": 44,
+    "width": 8,
+    "height": 30,
+    "operation": "join"
+   }
+  },
+  {
+   "command": "solid.cylinder",
+   "params": {
+    "name": "Rib2Top",
+    "base": [
+     -22,
+     22,
+     30
+    ],
+    "radius": 4,
+    "height": 44,
+    "axis": [
+     1,
+     0,
+     0
+    ],
+    "operation": "join"
+   }
+  },
+  {
+   "command": "solid.parting_draft",
+   "params": {
+    "name": "PartingDraft1",
+    "plane": "XY",
+    "angle": "1 deg",
+    "method": "enlarge",
+    "exclude": []
+   }
+  },
+  {
+   "command": "inspect.measure",
+   "params": {
+    "summary": true
+   }
+  }
+ ]
+}
